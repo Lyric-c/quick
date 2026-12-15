@@ -1,0 +1,73 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+func TestConfigEnsureAndLoadCustomPrefixes(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "win-quick.json")
+
+	// Missing file should be initialized with defaults (/f, /d, /s, ., /help).
+	cfg := ensureFile(cfgPath)
+	if cfg.Language != "zh" || cfg.Prefixes != DefaultPrefixes() || !reflect.DeepEqual(cfg.Hotkeys, DefaultHotkeys()) {
+		t.Fatalf("ensureFile missing = %+v, want defaults %+v", cfg, Default())
+	}
+	if _, err := os.Stat(cfgPath); err != nil {
+		t.Fatalf("expected %s to be created: %v", cfgPath, err)
+	}
+
+	// Custom prefixes, hotkeys, log_level, and language should round-trip cleanly.
+	custom := Config{
+		Version:  CurrentVersion,
+		Language: "en",
+		LogLevel: "debug",
+		Hotkeys:  []string{"Alt+Q", "Ctrl+Space"},
+		Prefixes: Prefixes{
+			File:    "/file",
+			Folder:  "/dir",
+			Service: "/svc",
+			Program: "",
+			Help:    "/h",
+		},
+	}
+	if err := saveFile(cfgPath, custom); err != nil {
+		t.Fatal(err)
+	}
+	loaded, needsWrite := loadFile(cfgPath)
+	if needsWrite {
+		t.Errorf("expected needsWrite=false for latest config, got true")
+	}
+	if !reflect.DeepEqual(loaded, custom) {
+		t.Fatalf("loaded = %+v, want %+v", loaded, custom)
+	}
+
+	// Legacy file without "prefixes", "hotkeys", or "version" should upgrade on disk while keeping user language.
+	if err := os.WriteFile(cfgPath, []byte("{\n  \"language\": \"en\"\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	migrated := ensureFile(cfgPath)
+	if migrated.Version != CurrentVersion || migrated.Language != "en" || migrated.LogLevel != "warn" || migrated.Prefixes != DefaultPrefixes() || !reflect.DeepEqual(migrated.Hotkeys, DefaultHotkeys()) {
+		t.Fatalf("migrated = %+v, want version=%d lang=en log_level=warn, default prefixes and hotkeys", migrated, CurrentVersion)
+	}
+
+	// Partial legacy file (has prefixes without "help" and no "version") should upgrade and preserve custom prefixes.
+	partial := "{\n  \"language\": \"en\",\n  \"prefixes\": {\"file\": \"@\", \"folder\": \"_\", \"service\": \"!\", \"program\": \".\"}\n}\n"
+	if err := os.WriteFile(cfgPath, []byte(partial), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	upgraded := ensureFile(cfgPath)
+	if upgraded.Prefixes.File != "@" || upgraded.Prefixes.Folder != "_" || upgraded.Prefixes.Service != "!" || upgraded.Prefixes.Help != "/help" {
+		t.Fatalf("partial upgrade lost custom prefixes or missed help default: %+v", upgraded.Prefixes)
+	}
+	if _, stillNeedsWrite := loadFile(cfgPath); stillNeedsWrite {
+		t.Errorf("expected upgraded file on disk to satisfy latest schema without further writes")
+	}
+
+	// Conflict detection should report duplicate prefixes.
+	if c := CheckPrefixConflicts(Prefixes{File: "/f", Folder: "/f", Service: "/s", Help: "/help"}); len(c) != 1 {
+		t.Fatalf("CheckPrefixConflicts = %v, want 1 conflict", c)
+	}
+}
