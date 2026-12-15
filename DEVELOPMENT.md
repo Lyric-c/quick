@@ -20,7 +20,7 @@
       make vet        # GOOS=windows go vet ./...
       make test       # go test -count=1 -timeout=30s -v ./...
       ```
-    - **CI/CD**：[release.yml](file:///root/code/test/win-quick/.github/workflows/release.yml) 监听 `v*` 标签推送，自动运行测试、`go vet`，编译发布版 `quick.exe` 并打包上传 `win-quick-<tag>-windows-amd64.zip` 至 GitHub Releases。
+    - **CI/CD**：[release.yml](file:///root/code/test/win-quick/.github/workflows/release.yml) 监听 `v*` 标签推送，自动运行测试、`go vet`，编译发布版 `quick.exe` 并打包上传 `quick-<tag>-windows-amd64.zip` 至 GitHub Releases。
   - 说明：开发期暂不默认启用 `-H=windowsgui`，以保留标准输出与崩溃堆栈用于排查；`win-quick.log` 也会写入可执行文件同目录。
 
 ---

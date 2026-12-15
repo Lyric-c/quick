@@ -26,7 +26,7 @@ package: release
 	rm -rf $(DIST_DIR)
 	mkdir -p $(DIST_DIR)
 	cp $(BINARY) README.md $(DIST_DIR)/
-	cd $(DIST_DIR) && zip -q win-quick-windows-amd64.zip $(BINARY) README.md
+	cd $(DIST_DIR) && (command -v zip >/dev/null 2>&1 && zip -q quick-windows-amd64.zip $(BINARY) README.md || python3 -m zipfile -c quick-windows-amd64.zip $(BINARY) README.md)
 
 clean:
 	rm -rf $(BINARY) app.exe $(DIST_DIR)

@@ -90,7 +90,7 @@
 ```bash
 make build      # 编译调试版 quick.exe（保留控制台输出）
 make release    # 编译无控制台发布版 quick.exe (-H=windowsgui)
-make package    # 编译并打包 dist/win-quick-windows-amd64.zip
+make package    # 编译并打包 dist/quick-windows-amd64.zip
 ```
 
 也可以直接使用 Go 命令：

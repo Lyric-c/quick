@@ -36,11 +36,11 @@ jobs:
           TAG="${GITHUB_REF_NAME:-dev}"
           mkdir -p dist
           cp quick.exe README.md dist/
-          (cd dist && zip -9 "win-quick-${TAG}-windows-amd64.zip" quick.exe README.md)
+          (cd dist && zip -9 "quick-${TAG}-windows-amd64.zip" quick.exe README.md)
 
       - name: Upload GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/win-quick-*-windows-amd64.zip
+          files: dist/quick-*-windows-amd64.zip
           generate_release_notes: true
