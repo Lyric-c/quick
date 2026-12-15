@@ -1,0 +1,17 @@
+# Built binaries & release packages
+*.exe
+dist/
+
+# Runtime portable config, history, MRU, and logs
+win-quick.json
+win-quick.json.bak
+folder-history.json
+program-mru.json
+win-quick.log
+win-quick.log.*
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
