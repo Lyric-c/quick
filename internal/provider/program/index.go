@@ -1,0 +1,438 @@
+package program
+
+import (
+	"cmp"
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"win-quick/internal/launcher"
+	"win-quick/internal/search"
+)
+
+// Source identifies where a program entry was discovered.
+type Source string
+
+const (
+	SourceShortcut Source = "app"
+	SourceAppPath  Source = "apppath"
+	SourceUWP      Source = "uwp"
+	SourcePATH     Source = "path"
+)
+
+// Entry represents a searchable installed application, shortcut, or PATH executable.
+type Entry struct {
+	Name   string
+	Path   string
+	Ext    string
+	Source Source
+	IsUWP  bool
+	Order  int
+}
+
+// InstalledAppProvider abstracts mygo.Shell.InstalledApps for testability and decoupling.
+type InstalledAppProvider func() ([]InstalledApp, error)
+
+// InstalledApp mirrors mygo.InstalledApp fields needed by the index.
+type InstalledApp struct {
+	Name string
+	ID   string
+	Path string
+}
+
+// Index caches discovered programs and serves concurrent searches.
+type Index struct {
+	mu            sync.RWMutex
+	entries       []Entry
+	loading       bool
+	lastRefreshed time.Time
+	fetchUWP      InstalledAppProvider
+	mru           map[string]int
+	mruDirty      bool
+	mruPath       string
+}
+
+// NewIndex creates a program index. fetchUWP may be nil in non-GUI unit tests.
+func NewIndex(fetchUWP InstalledAppProvider) *Index {
+	return &Index{
+		fetchUWP: fetchUWP,
+		mru:      make(map[string]int),
+	}
+}
+
+// LoadMRU loads launch frequency weights from path (missing files are ignored).
+func (idx *Index) LoadMRU(path string) error {
+	idx.mu.Lock()
+	idx.mruPath = path
+	idx.mu.Unlock()
+
+	if path == "" {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var m map[string]int
+	if err := json.Unmarshal(data, &m); err != nil {
+		return err
+	}
+	idx.mu.Lock()
+	idx.mru = make(map[string]int, len(m))
+	for k, v := range m {
+		if v > 0 {
+			idx.mru[strings.ToLower(k)] = v
+		}
+	}
+	idx.mruDirty = false
+	idx.mu.Unlock()
+	return nil
+}
+
+// RecordLaunch increments launch count for path in memory to boost future ranking.
+func (idx *Index) RecordLaunch(path string) {
+	key := strings.ToLower(strings.TrimSpace(path))
+	if key == "" {
+		return
+	}
+	idx.mu.Lock()
+	if idx.mru == nil {
+		idx.mru = make(map[string]int)
+	}
+	idx.mru[key]++
+	idx.mruDirty = true
+	idx.mu.Unlock()
+}
+
+// SaveMRU persists launch counts on graceful shutdown if modified.
+func (idx *Index) SaveMRU() error {
+	idx.mu.Lock()
+	if !idx.mruDirty || idx.mruPath == "" {
+		idx.mu.Unlock()
+		return nil
+	}
+	snapshot := make(map[string]int, len(idx.mru))
+	for k, v := range idx.mru {
+		snapshot[k] = v
+	}
+	path := idx.mruPath
+	idx.mu.Unlock()
+
+	data, err := json.MarshalIndent(snapshot, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return err
+	}
+	idx.mu.Lock()
+	idx.mruDirty = false
+	idx.mu.Unlock()
+	return nil
+}
+
+// NeedsRefresh reports whether the index has never been refreshed or exceeded ttl.
+func (idx *Index) NeedsRefresh(ttl time.Duration) bool {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+	if idx.loading {
+		return false
+	}
+	if idx.lastRefreshed.IsZero() {
+		return true
+	}
+	return time.Since(idx.lastRefreshed) > ttl
+}
+
+// Refresh scans all configured program sources synchronously and updates the cache.
+func (idx *Index) Refresh() int {
+	items := collectAllPrograms(idx.fetchUWP)
+	idx.mu.Lock()
+	idx.entries = items
+	idx.loading = false
+	idx.lastRefreshed = time.Now()
+	idx.mu.Unlock()
+	return len(items)
+}
+
+// RefreshAsync scans program sources in the background and calls onDone when finished.
+func (idx *Index) RefreshAsync(onDone func()) {
+	idx.mu.Lock()
+	if idx.loading {
+		idx.mu.Unlock()
+		return
+	}
+	idx.loading = true
+	idx.mu.Unlock()
+
+	go func() {
+		idx.Refresh()
+		if onDone != nil {
+			onDone()
+		}
+	}()
+}
+
+// Loading reports whether an asynchronous scan is currently running.
+func (idx *Index) Loading() bool {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+	return idx.loading
+}
+
+// SetEntries replaces the cached entries (primarily for testing).
+func (idx *Index) SetEntries(items []Entry) {
+	idx.mu.Lock()
+	idx.entries = slices.Clone(items)
+	idx.loading = false
+	idx.mu.Unlock()
+}
+
+// Search matches query against installed programs, shortcuts, App Paths, and PATH executables.
+func (idx *Index) Search(query string, limit int) []launcher.Result {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return nil
+	}
+
+	idx.mu.RLock()
+	items := idx.entries
+	mru := idx.mru
+	idx.mu.RUnlock()
+
+	type scored struct {
+		entry Entry
+		score int
+	}
+
+	var matches []scored
+	for _, e := range items {
+		s, ok := scoreEntry(e, q)
+		if !ok {
+			continue
+		}
+		if cnt := mru[strings.ToLower(e.Path)]; cnt > 0 {
+			s += min(cnt*25, 125)
+		}
+		matches = append(matches, scored{entry: e, score: s})
+	}
+
+	slices.SortStableFunc(matches, func(a, b scored) int {
+		if c := cmp.Compare(b.score, a.score); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.entry.Order, b.entry.Order); c != 0 {
+			return c
+		}
+		return cmp.Compare(strings.ToLower(a.entry.Name), strings.ToLower(b.entry.Name))
+	})
+
+	if limit > 0 && len(matches) > limit {
+		matches = matches[:limit]
+	}
+
+	results := make([]launcher.Result, 0, len(matches))
+	for _, m := range matches {
+		e := m.entry
+		subtitle := e.Path
+		if e.IsUWP {
+			subtitle = "Microsoft Store / Windows App"
+		}
+		results = append(results, launcher.Result{
+			ID:       "prog:" + strings.ToLower(e.Path) + "|" + strings.ToLower(e.Name),
+			Kind:     launcher.KindProgram,
+			Title:    e.Name,
+			Subtitle: subtitle,
+			Badge:    sourceBadge(e),
+			Path:     e.Path,
+			IsUWP:    e.IsUWP,
+			Score:    m.score,
+			Actions:  programActions(e),
+		})
+	}
+	return results
+}
+
+func scoreEntry(e Entry, query string) (int, bool) {
+	base := strings.TrimSuffix(e.Name, e.Ext)
+	if s, ok := search.ScoreText(base, query); ok {
+		return s + sourceBonus(e.Source) + extBonus(e.Ext), true
+	}
+	if s, ok := search.ScoreText(e.Name, query); ok {
+		return s - 10 + sourceBonus(e.Source) + extBonus(e.Ext), true
+	}
+	// Allow matching executable filename in full path for Start Menu shortcuts or App Paths.
+	if !e.IsUWP {
+		fileBase := baseNameWithoutExt(e.Path)
+		if fileBase != "" && !strings.EqualFold(fileBase, base) {
+			if s, ok := search.ScoreText(fileBase, query); ok {
+				return s - 30 + sourceBonus(e.Source), true
+			}
+		}
+	}
+	return 0, false
+}
+
+func baseNameWithoutExt(p string) string {
+	idx := strings.LastIndexAny(p, `/\`)
+	name := p
+	if idx >= 0 {
+		name = p[idx+1:]
+	}
+	return strings.TrimSuffix(name, filepath.Ext(name))
+}
+
+func sourceBonus(src Source) int {
+	switch src {
+	case SourceShortcut:
+		return 35
+	case SourceUWP:
+		return 30
+	case SourceAppPath:
+		return 25
+	case SourcePATH:
+		return 0
+	default:
+		return 0
+	}
+}
+
+func extBonus(ext string) int {
+	switch strings.ToLower(ext) {
+	case ".lnk", ".exe":
+		return 15
+	case ".cmd", ".bat":
+		return 8
+	default:
+		return 0
+	}
+}
+
+func sourceBadge(e Entry) string {
+	switch e.Source {
+	case SourceShortcut, SourceUWP, SourceAppPath:
+		return "App"
+	default:
+		return strings.TrimPrefix(strings.ToUpper(e.Ext), ".")
+	}
+}
+
+func programActions(e Entry) []launcher.ActionButton {
+	if e.IsUWP {
+		return []launcher.ActionButton{
+			{
+				ID:       launcher.ActionCopyPath,
+				Label:    "Copy",
+				Shortcut: "Ctrl+C",
+				Tooltip:  "Copy path (Ctrl+C)",
+			},
+		}
+	}
+	return []launcher.ActionButton{
+		{
+			ID:       launcher.ActionRunAsAdmin,
+			Label:    "Admin",
+			Shortcut: "Ctrl+Shift+Enter",
+			Tooltip:  "Run as administrator (Ctrl+Shift+Enter)",
+		},
+		{
+			ID:       launcher.ActionOpenFolder,
+			Label:    "Folder",
+			Shortcut: "Ctrl+Shift+E",
+			Tooltip:  "Open containing folder (Ctrl+Shift+E)",
+		},
+		{
+			ID:       launcher.ActionCopyPath,
+			Label:    "Copy",
+			Shortcut: "Ctrl+C",
+			Tooltip:  "Copy path (Ctrl+C)",
+		},
+	}
+}
+
+// ScanShortcutDirs walks Start Menu / Desktop directories collecting .lnk, .url, and .exe items.
+func ScanShortcutDirs(dirs []string) []Entry {
+	var out []Entry
+	seenPath := make(map[string]struct{})
+	order := 0
+
+	for _, root := range dirs {
+		if strings.TrimSpace(root) == "" {
+			continue
+		}
+		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if d.IsDir() {
+				return nil
+			}
+			ext := strings.ToLower(filepath.Ext(d.Name()))
+			switch ext {
+			case ".lnk", ".url", ".exe":
+			default:
+				return nil
+			}
+			key := strings.ToLower(p)
+			if _, ok := seenPath[key]; ok {
+				return nil
+			}
+			seenPath[key] = struct{}{}
+
+			name := strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
+			out = append(out, Entry{
+				Name:   name,
+				Path:   p,
+				Ext:    ext,
+				Source: SourceShortcut,
+				Order:  order,
+			})
+			order++
+			return nil
+		})
+	}
+	return out
+}
+
+// MergeEntries deduplicates entries by canonical path and avoids duplicating Start Menu apps with UWP entries.
+func MergeEntries(groups ...[]Entry) []Entry {
+	var out []Entry
+	seenPath := make(map[string]struct{})
+	seenAppName := make(map[string]struct{})
+	order := 0
+
+	for _, grp := range groups {
+		for _, e := range grp {
+			if e.Name == "" || e.Path == "" {
+				continue
+			}
+			pathKey := strings.ToLower(e.Path)
+			if _, dup := seenPath[pathKey]; dup {
+				continue
+			}
+			if e.Source == SourceUWP {
+				nameKey := strings.ToLower(strings.TrimSpace(e.Name))
+				if _, dup := seenAppName[nameKey]; dup {
+					continue
+				}
+			}
+			seenPath[pathKey] = struct{}{}
+			if e.Source == SourceShortcut || e.Source == SourceAppPath || e.Source == SourceUWP {
+				seenAppName[strings.ToLower(strings.TrimSpace(e.Name))] = struct{}{}
+			}
+			e.Order = order
+			order++
+			out = append(out, e)
+		}
+	}
+	return out
+}
