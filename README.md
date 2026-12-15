@@ -88,8 +88,8 @@
 在仓库根目录（支持在 WSL2 / Linux 下交叉编译 Windows 可执行文件）：
 
 ```bash
-make build      # 编译调试版 quick.exe（保留控制台输出）
-make release    # 编译无控制台发布版 quick.exe (-H=windowsgui)
+make build      # 编译 quick.exe（已加 -s -w -H=windowsgui，无控制台窗口）
+make debug      # 编译调试版 quick.exe（保留控制台输出）
 make package    # 编译并打包 dist/quick-windows-amd64.zip
 ```
 

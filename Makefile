@@ -2,15 +2,17 @@ BINARY := quick.exe
 DIST_DIR := dist
 WINDRES ?= x86_64-w64-mingw32-windres
 
-.PHONY: all build release test vet icon package clean
+.PHONY: all build debug release test vet icon package clean
 
 all: build
 
 build:
+	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o $(BINARY) .
+
+debug:
 	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o $(BINARY) .
 
-release:
-	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o $(BINARY) .
+release: build
 
 test:
 	go test -count=1 -timeout=30s -v ./...

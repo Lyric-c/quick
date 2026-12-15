@@ -15,8 +15,8 @@
     - 可执行文件图标通过 `rsrc_windows_amd64.syso`（`RT_GROUP_ICON` / `RT_ICON`）在 `go build` 时自动链接进 `quick.exe`，与托盘图标共用 `ui.RenderAppIcon` 绘制逻辑。可通过 `Makefile` 执行：
       ```bash
       make icon       # 重新生成 winres/app.ico 与 rsrc_windows_amd64.syso
-      make build      # 编译调试版 quick.exe（保留控制台输出）
-      make release    # 编译发布版 quick.exe (-ldflags="-s -w -H=windowsgui")
+      make build      # 编译 quick.exe (-trimpath -ldflags="-s -w -H=windowsgui"，无控制台窗口)
+      make debug      # 编译调试版 quick.exe（保留控制台输出）
       make vet        # GOOS=windows go vet ./...
       make test       # go test -count=1 -timeout=30s -v ./...
       ```
