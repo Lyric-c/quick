@@ -8,8 +8,8 @@ import (
 	"strings"
 	"sync"
 
-	"win-quick/internal/launcher"
-	"win-quick/internal/search"
+	"quick/internal/launcher"
+	"quick/internal/search"
 )
 
 const defaultPathExt = ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC"

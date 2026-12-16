@@ -14,14 +14,14 @@ func TestNormalizePath(t *testing.T) {
 		want string
 		ok   bool
 	}{
-		{"/c/code/win-quick", `C:\code\win-quick`, true},
+		{"/c/code/quick", `C:\code\quick`, true},
 		{"/c/", `C:\`, true},
 		{"/c", `C:\`, true},
 		{"/D/Work/Project/", `D:\Work\Project`, true},
 		{`C:\Users\Admin`, `C:\Users\Admin`, true},
 		{"c:/Users/Admin/", `C:\Users\Admin`, true},
 		{"c:", `C:\`, true},
-		{"win-quick", "", false},
+		{"quick", "", false},
 		{"/usr/bin", "", false},
 	}
 	for _, tc := range tests {
@@ -36,14 +36,14 @@ func TestLiveDirectoryCompletion(t *testing.T) {
 	h := NewHistory("")
 	ops := &DirOps{
 		Exists: func(p string) bool {
-			return p == `F:\` || p == `F:\code` || p == `F:\code\win-quick`
+			return p == `F:\` || p == `F:\code` || p == `F:\code\quick`
 		},
 		Subdirs: func(p string) []string {
 			switch p {
 			case `F:\`:
 				return []string{"code", "config", "Games"}
 			case `F:\code`:
-				return []string{"win-quick", "notes"}
+				return []string{"quick", "notes"}
 			default:
 				return nil
 			}
@@ -65,17 +65,17 @@ func TestLiveDirectoryCompletion(t *testing.T) {
 		t.Fatalf("Search(/f/) = %+v, want F:\\ + 3 subdirs", rootRes)
 	}
 
-	// _ /f/code/wi should match F:\code\win-quick.
-	subRes := h.Search("/f/code/wi", ops, 20)
-	if len(subRes) != 1 || subRes[0].Path != `F:\code\win-quick` {
-		t.Fatalf("Search(/f/code/wi) = %+v, want F:\\code\\win-quick", subRes)
+	// _ /f/code/qu should match F:\code\quick.
+	subRes := h.Search("/f/code/qu", ops, 20)
+	if len(subRes) != 1 || subRes[0].Path != `F:\code\quick` {
+		t.Fatalf("Search(/f/code/qu) = %+v, want F:\\code\\quick", subRes)
 	}
 
 	if got := FormatSlashQuery("/d /f", "/d", `F:\code`); got != "/d /f/code/" {
 		t.Errorf("FormatSlashQuery(\"/d /f\", \"/d\", F:\\code) = %q, want /d /f/code/", got)
 	}
-	if got := FormatSlashQuery("/d quic", "/d", `F:\code\win-quick`); got != "/d /f/code/win-quick/" {
-		t.Errorf("FormatSlashQuery(\"/d quic\", \"/d\", F:\\code\\win-quick) = %q, want /d /f/code/win-quick/", got)
+	if got := FormatSlashQuery("/d quic", "/d", `F:\code\quick`); got != "/d /f/code/quick/" {
+		t.Errorf("FormatSlashQuery(\"/d quic\", \"/d\", F:\\code\\quick) = %q, want /d /f/code/quick/", got)
 	}
 	if got := FormatSlashQuery("_/f", "_", `F:\code`); got != "_/f/code/" {
 		t.Errorf("FormatSlashQuery(\"_/f\", \"_\", F:\\code) = %q, want _/f/code/", got)
@@ -100,15 +100,15 @@ func TestHistoryLRUAndFzfMatch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h.Record(`F:\code\win-quick`)
+	h.Record(`F:\code\quick`)
 	time.Sleep(time.Microsecond)
 	h.Record(`D:\docs\notes`)
 
-	// fzf-style query "coquic" should match F:\code\win-quick.
+	// fzf-style query "coquic" should match F:\code\quick.
 	noDisk := &DirOps{Exists: func(string) bool { return false }, Subdirs: func(string) []string { return nil }}
 	res := h.Search("coquic", noDisk, 10)
-	if len(res) != 1 || res[0].Path != `F:\code\win-quick` {
-		t.Fatalf("Search(\"coquic\") = %+v, want F:\\code\\win-quick", res)
+	if len(res) != 1 || res[0].Path != `F:\code\quick` {
+		t.Fatalf("Search(\"coquic\") = %+v, want F:\\code\\quick", res)
 	}
 
 	// Record 105 distinct paths in memory (no disk write yet).

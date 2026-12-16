@@ -3,7 +3,7 @@ package service
 import (
 	"testing"
 
-	"win-quick/internal/launcher"
+	"quick/internal/launcher"
 )
 
 func TestParseFilter(t *testing.T) {

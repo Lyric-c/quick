@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"win-quick/internal/launcher"
-	"win-quick/internal/search"
+	"quick/internal/launcher"
+	"quick/internal/search"
 )
 
 // Operation identifies a Windows service lifecycle command.

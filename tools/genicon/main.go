@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"win-quick/internal/ui"
+	"quick/internal/ui"
 )
 
 func main() {

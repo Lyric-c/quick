@@ -1,6 +1,6 @@
-# WinQuick 开发与维护指南
+# Quick 开发与维护指南
 
-本文档面向 `win-quick` 的后续开发与维护人员，说明工程架构、工具链、平台约束、关键 Win32 / `mygo` 约定以及新增命令与测试的规范。
+本文档面向 `quick` 的后续开发与维护人员，说明工程架构、工具链、平台约束、关键 Win32 / `mygo` 约定以及新增命令与测试的规范。
 
 ---
 
@@ -20,15 +20,15 @@
       make vet        # GOOS=windows go vet ./...
       make test       # go test -count=1 -timeout=30s -v ./...
       ```
-    - **CI/CD**：[release.yml](file:///root/code/test/win-quick/.github/workflows/release.yml) 监听 `v*` 标签推送，自动运行测试、`go vet`，编译发布版 `quick.exe` 并打包上传 `quick-<tag>-windows-amd64.zip` 至 GitHub Releases。
-  - 说明：开发期暂不默认启用 `-H=windowsgui`，以保留标准输出与崩溃堆栈用于排查；`win-quick.log` 也会写入可执行文件同目录。
+    - **CI/CD**：[release.yml](file:///root/code/test/quick/.github/workflows/release.yml) 监听 `v*` 标签推送，自动运行测试、`go vet`，编译发布版 `quick.exe` 并打包上传 `quick-<tag>-windows-amd64.zip` 至 GitHub Releases。
+  - 说明：开发期暂不默认启用 `-H=windowsgui`，以保留标准输出与崩溃堆栈用于排查；`quick.log` 也会写入可执行文件同目录。
 
 ---
 
 ## 2. 目录结构与模块职责
 
 ```text
-win-quick/
+quick/
 ├── main.go                          # 入口：分级日志初始化、便携路径、单实例锁、UAC 提权、退出持久化
 ├── Makefile                         # 构建、测试、图标生成与 zip 打包目标 (quick.exe)
 ├── mise.toml                        # mise Go 版本声明
@@ -41,7 +41,7 @@ win-quick/
 ├── DEVELOPMENT.md                   # 本文档：开发与维护规范
 └── internal/
     ├── applog/                      # 分级日志 (debug/info/warn/error)，默认 warn，支持 2 MiB 轮转与热调整
-    ├── config/                      # win-quick.json 读写、热键/日志等级/前缀归一化、冲突检测与自动升级
+    ├── config/                      # quick.json 读写、热键/日志等级/前缀归一化、冲突检测与自动升级
     ├── i18n/                        # 中英双语字符串表（默认 zh），支持动态前缀格式化
     ├── launcher/                    # 核心领域模型 (Result, Mode, ActionID) 与查询路由 (ParseQueryWithPrefixes)
     ├── search/                      # 类 fzf 动态规划模糊评分 (ScoreText)，支持连续匹配、词界与路径段加分
@@ -74,14 +74,14 @@ win-quick/
 ## 3. 核心开发约定与踩坑记录
 
 ### 3.1 便携目录、日志等级与数据落盘规范
-- 所有程序产生的文件（`win-quick.json`、`folder-history.json`、`program-mru.json`、`win-quick.log`）必须通过 `config.Path(...)` 写入可执行文件所在目录（`config.ExeDir()`）。
-- 日志统一经 `internal/applog` 输出（`Debugf` / `Infof` / `Warnf` / `Errorf`），默认级别为 `warn`，通过 `win-quick.json` 的 `log_level` 配置并在 `ReloadConfig()` 时热生效；`applog.Init` 启动时对超过 2 MiB 的 `win-quick.log` 自动轮转为 `win-quick.log.1`。
+- 所有程序产生的文件（`quick.json`、`folder-history.json`、`program-mru.json`、`quick.log`）必须通过 `config.Path(...)` 写入可执行文件所在目录（`config.ExeDir()`）。
+- 日志统一经 `internal/applog` 输出（`Debugf` / `Infof` / `Warnf` / `Errorf`），默认级别为 `warn`，通过 `quick.json` 的 `log_level` 配置并在 `ReloadConfig()` 时热生效；`applog.Init` 启动时对超过 2 MiB 的 `quick.log` 自动轮转为 `quick.log.1`。
 - `folder-history.json` 与 `program-mru.json` 严格遵循：**启动读取 -> 运行期仅在内存中维护 -> 仅在正常退出回调（`OnBeforeQuit` / `OnWillQuit` / `App.Run` 退出）时写入磁盘**；异常崩溃时不触发保存。
-- `config.Load()` 与 `config.EnsureFile()` 会通过 `CheckPrefixConflicts` 检测重复前缀并在日志打印警告；`EnsureFile()` 使用 `CurrentVersion`（当前为 `3`）与键完整性检查，若配置文件缺失或为旧版/缺字段，在保留用户已有自定义值的前提下自动升级并写回最新版 `win-quick.json`。
+- `config.Load()` 与 `config.EnsureFile()` 会通过 `CheckPrefixConflicts` 检测重复前缀并在日志打印警告；`EnsureFile()` 使用 `CurrentVersion`（当前为 `3`）与键完整性检查，若配置文件缺失或为旧版/缺字段，在保留用户已有自定义值的前提下自动升级并写回最新版 `quick.json`。
 - 未来若在 `Config` 新增配置字段，需同步递增 `config.CurrentVersion`、更新 `loadFile` 键检查与单测，确保老版本配置启动即自动迁移。
 
 ### 3.2 命令路由与前缀规范
-- 路由统一由 `launcher.ParseQueryWithPrefixes(raw, prefixes)` 处理（[router.go](file:///root/code/test/win-quick/internal/launcher/router.go)）。
+- 路由统一由 `launcher.ParseQueryWithPrefixes(raw, prefixes)` 处理（[router.go](file:///root/code/test/quick/internal/launcher/router.go)）。
 - 规则按前缀长度**降序**匹配，避免自定义重叠前缀（如 `/ff` 与 `/f`）出现短前缀抢占。
 - `launcher.RequiresSpace(prefix)`：以 `/` 开头或以 ASCII 字母/数字结尾的命令前缀（如 `/f`、`/d`、`/s`、`/help`）必须后接空白字符才激活；仅输入 `/` 或其不完整前缀（如 `/f`、`/he`）时进入 `ModeCommand` 显示可补全命令候选项（按 `Enter` 或 `Tab` 自动补全空格并激活）。
 - 纯符号前缀（如用户自定义 `!`、`@`、`_`、`.`）允许无空格直连。
@@ -89,7 +89,7 @@ win-quick/
 
 ### 3.3 `mygo/ui` 使用与性能规范
 1. **后台线程更新 UI 与异步取消**：一切异步任务（扫描程序、查询 SCM、Everything IPC 防抖查询、图标异步解码、服务控制完成后）必须通过 `a.panel.Update(func() { ... })` 回到 UI 主线程；Everything 搜索使用 `65ms` 防抖定时器 + `context.Context`（`cancelFileSearch()`），避免快速击键发出无效 IPC 查询。
-2. **非阻塞 LRU 图标缓存**：`buildRowIcon` 每帧调用，[icons.go](file:///root/code/test/win-quick/internal/ui/icons.go) 维护上限 256 项的 LRU `iconCache` 与 `inFlight` 去重表；命中缓存直接返回，未命中时先渲染 SVG 占位并在后台提取解码完成后触发 `panel.Update` 刷新。
+2. **非阻塞 LRU 图标缓存**：`buildRowIcon` 每帧调用，[icons.go](file:///root/code/test/quick/internal/ui/icons.go) 维护上限 256 项的 LRU `iconCache` 与 `inFlight` 去重表；命中缓存直接返回，未命中时先渲染 SVG 占位并在后台提取解码完成后触发 `panel.Update` 刷新。
 3. **缓存刷新节流**：服务列表 `refreshServices(false)` 在 `8s` TTL 内直接复用缓存（托盘菜单和启停完成后强制 `force=true`）；程序索引在 `Show()` 时按 `10m` TTL 节流后台刷新；目录补全在 `folder.History` 内保留 `2s` TTL 短缓存。
 4. **禁止动态设置 `ListState.Key` 导致选中项重置**：在构建 `ui.List` 时不要频繁变更 `ListState.Key`，否则每次敲字都会重置列表焦点并出现首次选不中的问题；使用 `a.list.Selected = &a.chosen` 与 `a.list.KeepAccent = true`。
 5. **按钮对比度**：选中高亮行的背景使用 `t.Accent.Alpha(0.88)`、文字为 `t.AccentText`。内置 `mui.Button` 在此背景上对比度不足，行内操作按钮须使用 `mui.ButtonBase` 显式设置高对比背景（如 `t.AccentText.Alpha(0.20)`）、边框和文字颜色 `t.AccentText`。
@@ -130,5 +130,5 @@ win-quick/
 
 - [ ] `make build && make vet && make test` 编译、静态检查与全量测试全部 `PASS`（无跳过或放宽断言）。
 - [ ] 验证无输入时面板显示空白，输入 `/help ` 可列出完整命令与快捷操作。
-- [ ] 如改动配置项，确认旧版 `win-quick.json` 可平滑兼容、且托盘切换语言不会丢失自定义字段。
+- [ ] 如改动配置项，确认旧版 `quick.json` 可平滑兼容、且托盘切换语言不会丢失自定义字段。
 - [ ] 在 Windows 真机环境验证涉及 Win32 / Everything / SCM / Explorer 的行为（Linux 测试环境无法直接运行 `*_windows.go` 系统调用）。

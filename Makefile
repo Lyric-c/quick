@@ -31,4 +31,4 @@ package: release
 	cd $(DIST_DIR) && (command -v zip >/dev/null 2>&1 && zip -q quick-windows-amd64.zip $(BINARY) README.md || python3 -m zipfile -c quick-windows-amd64.zip $(BINARY) README.md)
 
 clean:
-	rm -rf $(BINARY) app.exe $(DIST_DIR)
+	rm -rf $(BINARY) $(DIST_DIR)

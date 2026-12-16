@@ -4,11 +4,11 @@ import (
 	"testing"
 
 	mui "github.com/egoist/mygo/ui"
-	"win-quick/internal/config"
-	"win-quick/internal/i18n"
-	"win-quick/internal/launcher"
-	"win-quick/internal/provider/program"
-	"win-quick/internal/provider/service"
+	"quick/internal/config"
+	"quick/internal/i18n"
+	"quick/internal/launcher"
+	"quick/internal/provider/program"
+	"quick/internal/provider/service"
 )
 
 func TestPaletteViewRendersAllModes(t *testing.T) {
@@ -22,7 +22,7 @@ func TestPaletteViewRendersAllModes(t *testing.T) {
 		{Name: "Spooler", DisplayName: "Print Spooler", State: "running", StartType: "automatic"},
 		{Name: "wuauserv", DisplayName: "Windows Update", State: "stopped", StartType: "manual"},
 	})
-	app.folders.Record("/c/code/win-quick")
+	app.folders.Record("/c/code/quick")
 
 	tt := mui.NewTester(app.view, panelWidth, maxPanelHeight)
 	tt.Frame()
@@ -115,19 +115,19 @@ func TestPaletteViewRendersAllModes(t *testing.T) {
 		t.Fatalf("folder search direct result = %+v, want D:\\work", app.results)
 	}
 
-	app.query = "/d win-quick"
+	app.query = "/d quick"
 	app.filter()
 	tt.Frame()
-	if len(app.results) != 1 || app.results[0].Path != `C:\code\win-quick` {
-		t.Fatalf("folder history search = %+v, want C:\\code\\win-quick", app.results)
+	if len(app.results) != 1 || app.results[0].Path != `C:\code\quick` {
+		t.Fatalf("folder history search = %+v, want C:\\code\\quick", app.results)
 	}
 
-	// Simulate selecting a folder and pressing "/" to autocomplete into "/d /c/code/win-quick/".
-	app.prevQuery = "/d win-quick"
-	app.query = "/d win-quick/"
+	// Simulate selecting a folder and pressing "/" to autocomplete into "/d /c/code/quick/".
+	app.prevQuery = "/d quick"
+	app.query = "/d quick/"
 	app.handleQueryChanged()
-	if app.query != "/d /c/code/win-quick/" {
-		t.Fatalf("slash autocomplete query = %q, want %q", app.query, "/d /c/code/win-quick/")
+	if app.query != "/d /c/code/quick/" {
+		t.Fatalf("slash autocomplete query = %q, want %q", app.query, "/d /c/code/quick/")
 	}
 
 	// Switch to English and verify immediate UI update.

@@ -2,7 +2,7 @@
 
 package program
 
-import "win-quick/internal/provider/pathprog"
+import "quick/internal/provider/pathprog"
 
 func collectAllPrograms(fetchUWP InstalledAppProvider) []Entry {
 	var out []Entry

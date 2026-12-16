@@ -8,7 +8,7 @@ import (
 )
 
 func TestConfigEnsureAndLoadCustomPrefixes(t *testing.T) {
-	cfgPath := filepath.Join(t.TempDir(), "win-quick.json")
+	cfgPath := filepath.Join(t.TempDir(), "quick.json")
 
 	// Missing file should be initialized with defaults (/f, /d, /s, ., /help).
 	cfg := ensureFile(cfgPath)

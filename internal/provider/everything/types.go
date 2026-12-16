@@ -7,8 +7,8 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"win-quick/internal/launcher"
-	"win-quick/internal/provider/folder"
+	"quick/internal/launcher"
+	"quick/internal/provider/folder"
 )
 
 const (

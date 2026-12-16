@@ -10,15 +10,15 @@ func TestNormalizeQueryAndToResults(t *testing.T) {
 	if got := NormalizeQuery("/f/co"); got != `F:\co` {
 		t.Errorf("NormalizeQuery(\"/f/co\") = %q, want F:\\co", got)
 	}
-	if got := NormalizeQuery("win-quick"); got != "win-quick" {
-		t.Errorf("NormalizeQuery(\"win-quick\") = %q, want win-quick", got)
+	if got := NormalizeQuery("quick"); got != "quick" {
+		t.Errorf("NormalizeQuery(\"quick\") = %q, want quick", got)
 	}
 
 	res := ToResults([]Item{
-		{Name: "main.go", Dir: `F:\code\win-quick`, FullPath: `F:\code\win-quick\main.go`, IsDir: false},
+		{Name: "main.go", Dir: `F:\code\quick`, FullPath: `F:\code\quick\main.go`, IsDir: false},
 	})
-	if len(res) != 1 || res[0].Subtitle != `F:\code\win-quick\main.go` {
-		t.Fatalf("ToResults = %+v, want Subtitle = F:\\code\\win-quick\\main.go", res)
+	if len(res) != 1 || res[0].Subtitle != `F:\code\quick\main.go` {
+		t.Fatalf("ToResults = %+v, want Subtitle = F:\\code\\quick\\main.go", res)
 	}
 }
 
@@ -39,7 +39,7 @@ func TestParseIPCListBytes(t *testing.T) {
 	}
 	entries := []rawEntry{
 		{flags: 0, name: "2026-研发考核进度材料投入一览表十一月.xlsx", dir: `F:\work\docs`},
-		{flags: everythingIPCFolder, name: "win-quick", dir: `F:\code`},
+		{flags: everythingIPCFolder, name: "quick", dir: `F:\code`},
 		{flags: everythingIPCDrive, name: "F:", dir: ""},
 		{flags: everythingIPCFolder, name: "Windows", dir: `C:\`},
 	}
@@ -88,7 +88,7 @@ func TestParseIPCListBytes(t *testing.T) {
 	}
 	want := []Item{
 		{Name: "2026-研发考核进度材料投入一览表十一月.xlsx", Dir: `F:\work\docs`, FullPath: `F:\work\docs\2026-研发考核进度材料投入一览表十一月.xlsx`, IsDir: false},
-		{Name: "win-quick", Dir: `F:\code`, FullPath: `F:\code\win-quick`, IsDir: true},
+		{Name: "quick", Dir: `F:\code`, FullPath: `F:\code\quick`, IsDir: true},
 		{Name: "F:", Dir: "", FullPath: "F:", IsDir: true},
 		{Name: "Windows", Dir: `C:\`, FullPath: `C:\Windows`, IsDir: true},
 	}

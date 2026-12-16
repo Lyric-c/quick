@@ -16,7 +16,7 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
-	"win-quick/internal/applog"
+	"quick/internal/applog"
 )
 
 const (
@@ -119,7 +119,7 @@ func (c *client) runMessageWindow() {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	className, _ := windows.UTF16PtrFromString("WinQuickEverythingIPC")
+	className, _ := windows.UTF16PtrFromString("QuickEverythingIPC")
 	hInst, _, _ := procGetModuleHandleW.Call(0)
 	cb := windows.NewCallback(c.wndProc)
 

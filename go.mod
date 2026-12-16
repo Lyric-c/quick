@@ -1,4 +1,4 @@
-module win-quick
+module quick
 
 go 1.27.3
 

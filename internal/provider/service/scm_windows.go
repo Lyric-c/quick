@@ -12,7 +12,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-	"win-quick/internal/winapi"
+	"quick/internal/winapi"
 )
 
 // alignedBuffer allocates a zeroed, 16-byte aligned buffer on the heap of at least minBytes.

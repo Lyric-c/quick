@@ -12,9 +12,9 @@ import (
 
 	"github.com/egoist/mygo"
 	mui "github.com/egoist/mygo/ui"
-	"win-quick/internal/applog"
-	"win-quick/internal/launcher"
-	"win-quick/internal/winapi"
+	"quick/internal/applog"
+	"quick/internal/launcher"
+	"quick/internal/winapi"
 )
 
 const maxIconCache = 256
@@ -184,7 +184,7 @@ func trayIcon() []byte {
 	return buf.Bytes()
 }
 
-// RenderAppIcon renders WinQuick's anti-aliased magnifying-glass icon at size x size.
+// RenderAppIcon renders Quick's anti-aliased magnifying-glass icon at size x size.
 func RenderAppIcon(size int) *image.NRGBA {
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
 	if size <= 0 {

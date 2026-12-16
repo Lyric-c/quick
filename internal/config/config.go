@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"win-quick/internal/applog"
+	"quick/internal/applog"
 )
 
 const (
-	fileName       = "win-quick.json"
+	fileName       = "quick.json"
 	CurrentVersion = 3
 )
 
@@ -146,7 +146,7 @@ func Path(name string) string {
 	return filepath.Join(ExeDir(), name)
 }
 
-// Load reads config from win-quick.json in the executable directory.
+// Load reads config from quick.json in the executable directory.
 // Missing or unreadable files return default settings.
 func Load() Config {
 	cfg, _ := loadFile(Path(fileName))
@@ -156,7 +156,7 @@ func Load() Config {
 	return cfg
 }
 
-// EnsureFile creates win-quick.json with defaults if missing, or backfills missing sections
+// EnsureFile creates quick.json with defaults if missing, or backfills missing sections
 // (such as prefixes, hotkeys, or log_level) on an older config file.
 func EnsureFile() Config {
 	cfg := ensureFile(Path(fileName))
@@ -172,7 +172,7 @@ func ensureFile(path string) Config {
 		if err := saveFile(path, cfg); err != nil {
 			applog.Errorf("save config %s: %v", path, err)
 		} else {
-			applog.Infof("WinQuick: initialized/upgraded config %s (version=%d)", path, cfg.Version)
+			applog.Infof("Quick: initialized/upgraded config %s (version=%d)", path, cfg.Version)
 		}
 	}
 	return cfg
@@ -224,7 +224,7 @@ func hasAllKeys(m map[string]json.RawMessage, keys ...string) bool {
 	return true
 }
 
-// Save writes config to win-quick.json in the executable directory.
+// Save writes config to quick.json in the executable directory.
 func Save(cfg Config) error {
 	return saveFile(Path(fileName), cfg)
 }

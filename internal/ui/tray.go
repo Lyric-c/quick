@@ -2,18 +2,18 @@ package ui
 
 import (
 	"github.com/egoist/mygo"
-	"win-quick/internal/applog"
-	"win-quick/internal/config"
-	"win-quick/internal/i18n"
-	"win-quick/internal/winapi"
+	"quick/internal/applog"
+	"quick/internal/config"
+	"quick/internal/i18n"
+	"quick/internal/winapi"
 )
 
 func (a *App) setupTray() {
 	var err error
 	a.tray, err = mygo.NewTray(mygo.TrayOptions{
-		ID:      "win-quick",
+		ID:      "quick",
 		Icon:    trayIcon(),
-		ToolTip: "WinQuick",
+		ToolTip: "Quick",
 	})
 	if err != nil {
 		applog.Warnf("tray setup failed: %v", err)
@@ -45,7 +45,7 @@ func (a *App) updateTrayMenu() {
 		{
 			Label: tr.TrayOpenConfig,
 			Click: func(*mygo.MenuItem, *mygo.Window) {
-				cfgPath := config.Path("win-quick.json")
+				cfgPath := config.Path("quick.json")
 				_ = config.EnsureFile()
 				if err := winapi.OpenProgram(cfgPath); err != nil {
 					applog.Warnf("open config %s: %v", cfgPath, err)
@@ -59,7 +59,7 @@ func (a *App) updateTrayMenu() {
 		{
 			Label: tr.TrayOpenLog,
 			Click: func(*mygo.MenuItem, *mygo.Window) {
-				logPath := config.Path("win-quick.log")
+				logPath := config.Path("quick.log")
 				if err := winapi.OpenProgram(logPath); err != nil {
 					applog.Warnf("open log %s: %v", logPath, err)
 				}
@@ -111,7 +111,7 @@ func (a *App) updateTrayMenu() {
 	a.tray.SetMenu(menu)
 }
 
-// ReloadConfig reloads win-quick.json, updates language/log level/prefixes/hotkeys, and refreshes the UI.
+// ReloadConfig reloads quick.json, updates language/log level/prefixes/hotkeys, and refreshes the UI.
 func (a *App) ReloadConfig() {
 	cfg := config.EnsureFile()
 	a.lang = i18n.Normalize(cfg.Language)
@@ -127,7 +127,7 @@ func (a *App) ReloadConfig() {
 	a.updateTrayMenu()
 	a.filter()
 	a.statusMsg = a.tr().StatusConfigReloaded
-	applog.Infof("WinQuick: configuration reloaded (lang=%s, log_level=%s)", a.lang, a.logLevel)
+	applog.Infof("Quick: configuration reloaded (lang=%s, log_level=%s)", a.lang, a.logLevel)
 	if a.panel != nil {
 		a.panel.Update(func() {})
 	}

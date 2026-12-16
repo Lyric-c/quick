@@ -2,11 +2,11 @@ package ui
 
 import (
 	"github.com/egoist/mygo"
-	"win-quick/internal/applog"
-	"win-quick/internal/i18n"
-	"win-quick/internal/launcher"
-	"win-quick/internal/provider/service"
-	"win-quick/internal/winapi"
+	"quick/internal/applog"
+	"quick/internal/i18n"
+	"quick/internal/launcher"
+	"quick/internal/provider/service"
+	"quick/internal/winapi"
 )
 
 func (a *App) runSelectedAction(action launcher.ActionID) {

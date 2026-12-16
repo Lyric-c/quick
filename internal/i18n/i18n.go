@@ -244,15 +244,15 @@ var zhStrings = Strings{
 	HelpServiceTitleFmt: "Windows 服务：%s + 空格 + 过滤条件",
 	HelpServiceSub:      "支持 status:running|stopped|paused 与 startup:auto|manual|disabled；Enter 启停、Ctrl+Shift+Enter UAC 提权",
 	HelpConfigTitle:     "快捷键、配置文件与日志（同目录便携模式）",
-	HelpConfigSub:       "全局热键 Alt+Space（冲突回退 Alt+Shift+Space）；win-quick.json 可自定义命令前缀与语言，回车打开配置文件",
+	HelpConfigSub:       "全局热键 Alt+Space（冲突回退 Alt+Shift+Space）；quick.json 可自定义命令前缀与语言，回车打开配置文件",
 	HelpBadgeCmd:        "命令",
 	HelpBadgeCfg:        "配置",
 
-	TrayOpen:             "打开 WinQuick",
+	TrayOpen:             "打开 Quick",
 	TrayRefresh:          "刷新程序与服务",
-	TrayOpenConfig:       "打开配置文件 (win-quick.json)",
+	TrayOpenConfig:       "打开配置文件 (quick.json)",
 	TrayReloadConfig:     "重新加载配置",
-	TrayOpenLog:          "打开日志文件 (win-quick.log)",
+	TrayOpenLog:          "打开日志文件 (quick.log)",
 	TrayOpenAppDir:       "打开程序所在目录",
 	TrayLogin:            "开机自启动",
 	TrayLanguage:         "语言 (Language)",
@@ -260,7 +260,7 @@ var zhStrings = Strings{
 	TrayLangEN:           "English",
 	TrayQuit:             "退出",
 	StatusConfigReloaded: "配置已重新加载",
-	DialogErrTitle:       "WinQuick 启动错误",
+	DialogErrTitle:       "Quick 启动错误",
 }
 
 var enStrings = Strings{
@@ -366,15 +366,15 @@ var enStrings = Strings{
 	HelpServiceTitleFmt: "Windows Services: %s + Space + filter",
 	HelpServiceSub:      "Supports status:running|stopped|paused and startup:auto|manual|disabled; Enter toggle, Ctrl+Shift+Enter UAC",
 	HelpConfigTitle:     "Hotkeys, Config & Logs (portable executable directory)",
-	HelpConfigSub:       "Global hotkey Alt+Space (fallback Alt+Shift+Space); customize prefixes & language in win-quick.json",
+	HelpConfigSub:       "Global hotkey Alt+Space (fallback Alt+Shift+Space); customize prefixes & language in quick.json",
 	HelpBadgeCmd:        "Cmd",
 	HelpBadgeCfg:        "Config",
 
-	TrayOpen:             "Open WinQuick",
+	TrayOpen:             "Open Quick",
 	TrayRefresh:          "Refresh Programs & Services",
-	TrayOpenConfig:       "Open Config (win-quick.json)",
+	TrayOpenConfig:       "Open Config (quick.json)",
 	TrayReloadConfig:     "Reload Config",
-	TrayOpenLog:          "Open Log (win-quick.log)",
+	TrayOpenLog:          "Open Log (quick.log)",
 	TrayOpenAppDir:       "Open App Directory",
 	TrayLogin:            "Open at Login",
 	TrayLanguage:         "Language (语言)",
@@ -382,7 +382,7 @@ var enStrings = Strings{
 	TrayLangEN:           "English",
 	TrayQuit:             "Quit",
 	StatusConfigReloaded: "Configuration reloaded",
-	DialogErrTitle:       "WinQuick Startup Error",
+	DialogErrTitle:       "Quick Startup Error",
 }
 
 // Text returns the localized string table for lang.

@@ -3,12 +3,12 @@
 dist/
 
 # Runtime portable config, history, MRU, and logs
-win-quick.json
-win-quick.json.bak
+quick.json
+quick.json.bak
 folder-history.json
 program-mru.json
-win-quick.log
-win-quick.log.*
+quick.log
+quick.log.*
 
 # OS / editor noise
 .DS_Store

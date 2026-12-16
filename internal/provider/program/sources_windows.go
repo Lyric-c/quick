@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows/registry"
-	"win-quick/internal/provider/pathprog"
+	"quick/internal/provider/pathprog"
 )
 
 func collectAllPrograms(fetchUWP InstalledAppProvider) []Entry {

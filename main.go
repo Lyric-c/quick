@@ -6,22 +6,22 @@ import (
 	"runtime/debug"
 
 	"github.com/egoist/mygo"
-	"win-quick/internal/applog"
-	"win-quick/internal/config"
-	"win-quick/internal/i18n"
-	"win-quick/internal/provider/service"
-	app "win-quick/internal/ui"
+	"quick/internal/applog"
+	"quick/internal/config"
+	"quick/internal/i18n"
+	"quick/internal/provider/service"
+	app "quick/internal/ui"
 )
 
 func main() {
 	exeDir := config.ExeDir()
-	logPath := config.Path("win-quick.log")
+	logPath := config.Path("quick.log")
 	cleanupLog, _ := applog.Init(logPath, applog.LevelWarn)
 	defer cleanupLog()
 
 	cfg := config.EnsureFile()
 	applog.SetLevelString(cfg.LogLevel)
-	applog.Infof("WinQuick: log initialized at %s (level=%s, args=%v)", logPath, applog.GetLevel(), os.Args)
+	applog.Infof("Quick: log initialized at %s (level=%s, args=%v)", logPath, applog.GetLevel(), os.Args)
 
 	tr := i18n.Text(i18n.Normalize(cfg.Language))
 
@@ -46,17 +46,17 @@ func main() {
 	mygo.App.SetPath(mygo.PathUserData, exeDir)
 	mygo.App.SetPath(mygo.PathAppData, exeDir)
 	mygo.App.SetPath(mygo.PathCache, exeDir)
-	mygo.App.SetName("WinQuick")
+	mygo.App.SetName("Quick")
 
 	if !mygo.App.RequestSingleInstanceLock() {
-		applog.Infof("WinQuick: another instance is already running; forwarded activation")
+		applog.Infof("Quick: another instance is already running; forwarded activation")
 		return
 	}
 
 	launcherApp := app.NewApp(cfg)
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnSecondInstance(func([]string, string) {
-		applog.Infof("WinQuick: second instance activated")
+		applog.Infof("Quick: second instance activated")
 		launcherApp.Show()
 	})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
@@ -69,9 +69,9 @@ func main() {
 	mygo.App.OnQuitCanceled(func() { launcherApp.SetQuitting(false) })
 	mygo.App.WhenReady(launcherApp.Ready)
 
-	applog.Infof("WinQuick: starting event loop")
+	applog.Infof("Quick: starting event loop")
 	if err := mygo.App.Run(); err != nil {
-		applog.Errorf("WinQuick: App.Run failed: %v", err)
+		applog.Errorf("Quick: App.Run failed: %v", err)
 		mygo.Dialog.Error(tr.DialogErrTitle, err.Error())
 		os.Exit(1)
 	}

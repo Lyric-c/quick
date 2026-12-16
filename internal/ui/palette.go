@@ -10,14 +10,14 @@ import (
 
 	"github.com/egoist/mygo"
 	mui "github.com/egoist/mygo/ui"
-	"win-quick/internal/applog"
-	"win-quick/internal/config"
-	"win-quick/internal/i18n"
-	"win-quick/internal/launcher"
-	"win-quick/internal/provider/everything"
-	"win-quick/internal/provider/folder"
-	"win-quick/internal/provider/program"
-	"win-quick/internal/provider/service"
+	"quick/internal/applog"
+	"quick/internal/config"
+	"quick/internal/i18n"
+	"quick/internal/launcher"
+	"quick/internal/provider/everything"
+	"quick/internal/provider/folder"
+	"quick/internal/provider/program"
+	"quick/internal/provider/service"
 )
 
 const (
@@ -133,7 +133,7 @@ func (a *App) tr() i18n.Strings {
 	return i18n.Text(a.lang)
 }
 
-// SetLanguage updates the active UI language, persists it to win-quick.json,
+// SetLanguage updates the active UI language, persists it to quick.json,
 // refreshes the tray menu, and triggers a view redraw.
 func (a *App) SetLanguage(lang i18n.Lang) {
 	a.lang = i18n.Normalize(string(lang))
@@ -175,7 +175,7 @@ func (a *App) SaveState() {
 // Ready initializes the panel window, global hotkey, tray icon, and initial caches.
 func (a *App) Ready() {
 	a.panel = mygo.NewWindow(mygo.WindowOptions{
-		Title:         "WinQuick",
+		Title:         "Quick",
 		Panel:         true,
 		Hidden:        true,
 		Frameless:     true,
@@ -214,7 +214,7 @@ func (a *App) Ready() {
 	if !mygo.App.WasOpenedAtLogin() {
 		a.Show()
 	}
-	applog.Infof("WinQuick: Ready completed")
+	applog.Infof("Quick: Ready completed")
 }
 
 func (a *App) registerHotkeys() {
@@ -223,7 +223,7 @@ func (a *App) registerHotkeys() {
 	for _, s := range a.hotkeys {
 		if err := mygo.GlobalShortcut.Register(s, a.toggle); err == nil {
 			a.shortcut = s
-			applog.Infof("WinQuick: registered global shortcut %s", s)
+			applog.Infof("Quick: registered global shortcut %s", s)
 			return
 		} else {
 			applog.Warnf("global shortcut %s unavailable: %v", s, err)
@@ -263,7 +263,7 @@ func (a *App) Show() {
 	a.panel.Show()
 	a.panel.Focus()
 	a.input.Focus()
-	applog.Debugf("WinQuick: panel shown (visible=%v, pos_workarea=%+v)", a.panel.IsVisible(), d.WorkArea)
+	applog.Debugf("Quick: panel shown (visible=%v, pos_workarea=%+v)", a.panel.IsVisible(), d.WorkArea)
 }
 
 func (a *App) hide() {

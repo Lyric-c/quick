@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"win-quick/internal/config"
-	"win-quick/internal/launcher"
-	"win-quick/internal/search"
+	"quick/internal/config"
+	"quick/internal/launcher"
+	"quick/internal/search"
 )
 
 func (a *App) commandSuggestions(term string) []launcher.Result {
@@ -73,7 +73,7 @@ func (a *App) helpResults(term string) []launcher.Result {
 			Tooltip:  tr.ActUseCmdTip,
 		},
 	}
-	cfgPath := config.Path("win-quick.json")
+	cfgPath := config.Path("quick.json")
 	cfgBtns := []launcher.ActionButton{
 		{
 			ID:       launcher.ActionPrimary,
