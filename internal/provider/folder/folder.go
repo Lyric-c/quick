@@ -314,8 +314,8 @@ func (h *History) Search(term string, ops *DirOps, limit int) []launcher.Result 
 			continue
 		}
 		base := folderDisplayName(e.Path)
-		sBase, okBase := search.ScoreText(base, trimmed)
-		sFull, okFull := search.ScoreText(e.Path, trimmed)
+		sBase, okBase := search.ScorePinyin(base, trimmed)
+		sFull, okFull := search.ScorePinyin(e.Path, trimmed)
 		if !okBase && !okFull {
 			continue
 		}
@@ -492,7 +492,7 @@ func completeDirectoryPath(rawTrimmed, winPath string, existsFn func(string) boo
 		}
 		var cands []cand
 		for _, name := range subdirsFn(parent) {
-			if s, ok := search.ScoreText(name, needle); ok {
+			if s, ok := search.ScorePinyin(name, needle); ok {
 				cands = append(cands, cand{path: joinWinPath(parent, name), score: s})
 			}
 		}

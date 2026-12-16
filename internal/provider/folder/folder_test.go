@@ -144,6 +144,15 @@ func TestHistoryLRUAndFzfMatch(t *testing.T) {
 		t.Errorf("oldest retained after promotion = %q, want C:\\dir\\008", entries[len(entries)-1].Path)
 	}
 
+	// Pinyin matching: a Chinese directory can be found by its pinyin initials.
+	ph := NewHistory("")
+	ph.Record(`F:\代码\快速`)
+	pinyinOps := &DirOps{Exists: func(string) bool { return false }, Subdirs: func(string) []string { return nil }}
+	pinyinRes := ph.Search("ks", pinyinOps, 10)
+	if len(pinyinRes) != 1 || pinyinRes[0].Path != `F:\代码\快速` {
+		t.Fatalf("pinyin search ks = %+v, want F:\\代码\\快速", pinyinRes)
+	}
+
 	// Save on clean shutdown, then reload.
 	if err := h.Save(); err != nil {
 		t.Fatal(err)

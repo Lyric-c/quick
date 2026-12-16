@@ -267,17 +267,17 @@ func (idx *Index) Search(query string, limit int) []launcher.Result {
 
 func scoreEntry(e Entry, query string) (int, bool) {
 	base := strings.TrimSuffix(e.Name, e.Ext)
-	if s, ok := search.ScoreText(base, query); ok {
+	if s, ok := search.ScorePinyin(base, query); ok {
 		return s + sourceBonus(e.Source) + extBonus(e.Ext), true
 	}
-	if s, ok := search.ScoreText(e.Name, query); ok {
+	if s, ok := search.ScorePinyin(e.Name, query); ok {
 		return s - 10 + sourceBonus(e.Source) + extBonus(e.Ext), true
 	}
 	// Allow matching executable filename in full path for Start Menu shortcuts or App Paths.
 	if !e.IsUWP {
 		fileBase := baseNameWithoutExt(e.Path)
 		if fileBase != "" && !strings.EqualFold(fileBase, base) {
-			if s, ok := search.ScoreText(fileBase, query); ok {
+			if s, ok := search.ScorePinyin(fileBase, query); ok {
 				return s - 30 + sourceBonus(e.Source), true
 			}
 		}

@@ -143,10 +143,10 @@ func (idx *Index) Search(query string, limit int) []launcher.Result {
 }
 
 func scoreProgram(p Program, query string) (int, bool) {
-	if s, ok := search.ScoreText(p.BaseName, query); ok {
+	if s, ok := search.ScorePinyin(p.BaseName, query); ok {
 		return s + extBonus(p.Ext), true
 	}
-	if s, ok := search.ScoreText(p.FileName, query); ok {
+	if s, ok := search.ScorePinyin(p.FileName, query); ok {
 		return s - 10 + extBonus(p.Ext), true
 	}
 	return 0, false
