@@ -31,17 +31,17 @@ const (
 )
 
 var (
-	user32                            = windows.NewLazySystemDLL("user32.dll")
-	procFindWindowW                   = user32.NewProc("FindWindowW")
-	procSendMessageW                  = user32.NewProc("SendMessageW")
-	procRegisterClassExW              = user32.NewProc("RegisterClassExW")
-	procCreateWindowExW               = user32.NewProc("CreateWindowExW")
-	procDefWindowProcW                = user32.NewProc("DefWindowProcW")
-	procGetMessageW                   = user32.NewProc("GetMessageW")
-	procTranslateMessage              = user32.NewProc("TranslateMessage")
-	procDispatchMessageW              = user32.NewProc("DispatchMessageW")
-	procChangeWindowMessageFilterEx   = user32.NewProc("ChangeWindowMessageFilterEx")
-	procGetModuleHandleW              = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW")
+	user32                          = windows.NewLazySystemDLL("user32.dll")
+	procFindWindowW                 = user32.NewProc("FindWindowW")
+	procSendMessageW                = user32.NewProc("SendMessageW")
+	procRegisterClassExW            = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW             = user32.NewProc("CreateWindowExW")
+	procDefWindowProcW              = user32.NewProc("DefWindowProcW")
+	procGetMessageW                 = user32.NewProc("GetMessageW")
+	procTranslateMessage            = user32.NewProc("TranslateMessage")
+	procDispatchMessageW            = user32.NewProc("DispatchMessageW")
+	procChangeWindowMessageFilterEx = user32.NewProc("ChangeWindowMessageFilterEx")
+	procGetModuleHandleW            = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetModuleHandleW")
 )
 
 type copyDataStruct struct {

@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	MaxHistory = 100
+	MaxHistory  = 100
 	dirCacheTTL = 2 * time.Second
 )
 

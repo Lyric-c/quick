@@ -73,10 +73,10 @@ type App struct {
 	shownAt         time.Time
 	quitting        bool
 
-	fileCancel    context.CancelFunc
-	fileTimer     *time.Timer
-	fileLoading   bool
-	everythingExe string
+	fileCancel           context.CancelFunc
+	fileTimer            *time.Timer
+	fileLoading          bool
+	everythingExe        string
 	everythingExeChecked bool
 }
 

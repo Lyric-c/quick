@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"quick/internal/applog"
 )
@@ -132,13 +133,20 @@ func CheckPrefixConflicts(p Prefixes) []string {
 	return warnings
 }
 
+var exeDirOnce sync.Once
+var exeDirCached string
+
 // ExeDir returns the directory containing the running executable, falling back to ".".
 func ExeDir() string {
-	exe, err := os.Executable()
-	if err != nil || exe == "" {
-		return "."
-	}
-	return filepath.Dir(exe)
+	exeDirOnce.Do(func() {
+		exe, err := os.Executable()
+		if err != nil || exe == "" {
+			exeDirCached = "."
+			return
+		}
+		exeDirCached = filepath.Dir(exe)
+	})
+	return exeDirCached
 }
 
 // Path returns the full path of a file stored in the executable's directory.

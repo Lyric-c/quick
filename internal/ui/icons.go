@@ -9,6 +9,7 @@ import (
 	"math"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo"
 	mui "github.com/egoist/mygo/ui"
@@ -25,6 +26,7 @@ type iconEntry struct {
 }
 
 type iconCache struct {
+	mu       sync.Mutex
 	max      int
 	items    map[string]*list.Element
 	order    *list.List
@@ -44,6 +46,8 @@ func (c *iconCache) get(key string) (*mui.Bitmap, bool) {
 	if c == nil {
 		return nil, false
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	el, ok := c.items[key]
 	if !ok {
 		return nil, false
@@ -56,6 +60,8 @@ func (c *iconCache) put(key string, bmp *mui.Bitmap) {
 	if c == nil {
 		return
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if el, ok := c.items[key]; ok {
 		el.Value.(*iconEntry).bmp = bmp
 		c.order.MoveToFront(el)
@@ -91,10 +97,13 @@ func (a *App) loadIconAsync(cacheKey string, fetch func() ([]byte, error), fallb
 	if bmp, ok := a.icons.get(cacheKey); ok {
 		return bmp
 	}
+	a.icons.mu.Lock()
 	if a.icons.inFlight[cacheKey] {
+		a.icons.mu.Unlock()
 		return nil
 	}
 	a.icons.inFlight[cacheKey] = true
+	a.icons.mu.Unlock()
 
 	panel := a.panel
 	go func() {
@@ -123,7 +132,9 @@ func (a *App) loadIconAsync(cacheKey string, fetch func() ([]byte, error), fallb
 			applog.Debugf("icon %q load failed: %v", cacheKey, err)
 		}
 		panel.Update(func() {
+			a.icons.mu.Lock()
 			delete(a.icons.inFlight, cacheKey)
+			a.icons.mu.Unlock()
 			a.icons.put(cacheKey, bmp)
 		})
 	}()

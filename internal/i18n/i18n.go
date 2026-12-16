@@ -57,8 +57,8 @@ type Strings struct {
 	EverythingMissingSubFoundFmt string
 	EverythingMissingSubNoneFmt  string
 	EverythingMissingBadge       string
-	ActLaunchEverythingLabel  string
-	ActLaunchEverythingTip    string
+	ActLaunchEverythingLabel     string
+	ActLaunchEverythingTip       string
 
 	StateRunning string
 	StateStopped string
@@ -179,8 +179,8 @@ var zhStrings = Strings{
 	EverythingMissingSubFoundFmt: "点击右侧“启动”或按 Enter 运行 Everything 后即可使用 %s 搜索文件",
 	EverythingMissingSubNoneFmt:  "请先安装并启动 Everything，然后再次使用 %s 搜索文件",
 	EverythingMissingBadge:       "未运行",
-	ActLaunchEverythingLabel:  "启动 Everything",
-	ActLaunchEverythingTip:    "启动 Everything (Enter)",
+	ActLaunchEverythingLabel:     "启动 Everything",
+	ActLaunchEverythingTip:       "启动 Everything (Enter)",
 
 	StateRunning: "运行中",
 	StateStopped: "已停止",
@@ -301,8 +301,8 @@ var enStrings = Strings{
 	EverythingMissingSubFoundFmt: "Press Enter or click Launch to start Everything, then search with %s",
 	EverythingMissingSubNoneFmt:  "Please install and start Everything before searching files with %s",
 	EverythingMissingBadge:       "Offline",
-	ActLaunchEverythingLabel:  "Launch",
-	ActLaunchEverythingTip:    "Launch Everything (Enter)",
+	ActLaunchEverythingLabel:     "Launch",
+	ActLaunchEverythingTip:       "Launch Everything (Enter)",
 
 	StateRunning: "Running",
 	StateStopped: "Stopped",

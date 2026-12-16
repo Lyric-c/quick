@@ -122,10 +122,6 @@ func scoreFzfTerm(orig, term string) (int, bool) {
 						bestGap = candGap
 					}
 				}
-				if bestGap > negInf/2 && j > 1 {
-					// If we extended bestGap from earlier, pay extension penalty.
-					_ = bestGap
-				}
 			}
 			if candRunes[j] == qr {
 				// Option 1: consecutive match from j-1.

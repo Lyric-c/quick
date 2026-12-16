@@ -103,8 +103,8 @@ func buildICO(sizes []int, frames [][]byte) []byte {
 		}
 		buf.WriteByte(bw)
 		buf.WriteByte(bh)
-		buf.WriteByte(0) // color count
-		buf.WriteByte(0) // reserved
+		buf.WriteByte(0)                                        // color count
+		buf.WriteByte(0)                                        // reserved
 		_ = binary.Write(&buf, binary.LittleEndian, uint16(1))  // planes
 		_ = binary.Write(&buf, binary.LittleEndian, uint16(32)) // bpp
 		_ = binary.Write(&buf, binary.LittleEndian, uint32(len(frames[i])))

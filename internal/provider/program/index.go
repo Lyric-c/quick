@@ -206,7 +206,10 @@ func (idx *Index) Search(query string, limit int) []launcher.Result {
 
 	idx.mu.RLock()
 	items := idx.entries
-	mru := idx.mru
+	mru := make(map[string]int, len(idx.mru))
+	for k, v := range idx.mru {
+		mru[k] = v
+	}
 	idx.mu.RUnlock()
 
 	type scored struct {
