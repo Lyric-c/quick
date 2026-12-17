@@ -273,6 +273,19 @@ func (a *App) hide() {
 	}
 }
 
+// handleEscape implements two-stage Escape: clear a non-empty query first
+// (resetting to the blank search page without hiding), and hide the panel
+// only when the input is already empty.
+func (a *App) handleEscape() {
+	if strings.TrimSpace(a.query) != "" {
+		a.query = ""
+		a.prevQuery = ""
+		a.filter()
+		return
+	}
+	a.hide()
+}
+
 func (a *App) toggle() {
 	if a.panel.IsVisible() {
 		a.hide()
@@ -497,7 +510,7 @@ func (a *App) view(c *mui.Context) {
 
 func (a *App) handleWindowShortcuts(c *mui.Context) {
 	if c.Shortcut(0, mui.KeyEscape) {
-		a.hide()
+		a.handleEscape()
 		return
 	}
 	if c.Shortcut(0, mui.KeyDown) {
@@ -564,7 +577,7 @@ func (a *App) buildSearchBar(c *mui.Context) {
 		input.OnTextKey(func(k mui.TextKey) bool {
 			switch {
 			case k.Key == mui.KeyEscape && k.Mods == 0:
-				a.hide()
+				a.handleEscape()
 				return true
 			case k.Key == mui.KeyDown && k.Mods == 0:
 				a.choose(a.chosen + 1)

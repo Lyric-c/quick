@@ -107,6 +107,14 @@ func TestPaletteViewRendersAllModes(t *testing.T) {
 		t.Fatalf("expected bottom-right service restart shortcut hint, got texts: %v", tt.Texts())
 	}
 
+	// Escape with a non-empty query clears the input to the blank page
+	// without hiding (hide is a no-op without a panel in tests, so the
+	// blank-mode assertion is what distinguishes the two stages).
+	app.handleEscape()
+	if app.query != "" || app.parsed.Mode != launcher.ModeBlank {
+		t.Fatalf("escape should clear query to blank, got query=%q mode=%v", app.query, app.parsed.Mode)
+	}
+
 	// File search with default "/f" prefix when Everything is not running (on Linux).
 	app.query = "/f main.go"
 	app.filter()
