@@ -74,3 +74,18 @@ func TestScanShortcutsMergeAndSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestProgramPinyinSearch(t *testing.T) {
+	idx := NewIndex(nil)
+	idx.SetEntries([]Entry{
+		{Name: "微信", Path: `C:\Apps\weixin.exe`, Ext: ".exe", Source: SourceAppPath, Order: 0},
+	})
+	res := idx.Search("weixin", 10)
+	if len(res) != 1 || res[0].Title != "微信" {
+		t.Fatalf("pinyin search weixin = %+v, want 微信", res)
+	}
+	res2 := idx.Search("wx", 10)
+	if len(res2) != 1 || res2[0].Title != "微信" {
+		t.Fatalf("pinyin initials search wx = %+v, want 微信", res2)
+	}
+}

@@ -28,6 +28,8 @@ const (
 	everythingIPCWndClass      = "EVERYTHING_TASKBAR_NOTIFICATION"
 	everythingIPCWndClass15a   = "EVERYTHING_TASKBAR_NOTIFICATION_(1.5a)"
 	everythingIPCCopyDataQuery = 2 // EVERYTHING_IPC_COPYDATAQUERYW
+
+	everythingIPCTimeout = 1500 * time.Millisecond
 )
 
 var (
@@ -202,17 +204,40 @@ func parseIPCList(lpData uintptr, cbData uint32) []Item {
 	return items
 }
 
+var (
+	everythingWndCacheMu sync.Mutex
+	everythingWndCached  uintptr
+	everythingWndCachedAt time.Time
+)
+
+const everythingWndCacheTTL = 2 * time.Second
+
 func findEverythingWindow() uintptr {
+	everythingWndCacheMu.Lock()
+	if everythingWndCached != 0 && time.Since(everythingWndCachedAt) < everythingWndCacheTTL {
+		h := everythingWndCached
+		everythingWndCacheMu.Unlock()
+		return h
+	}
+	everythingWndCacheMu.Unlock()
+
+	var found uintptr
 	for _, cls := range []string{everythingIPCWndClass, everythingIPCWndClass15a} {
 		ptr, err := windows.UTF16PtrFromString(cls)
 		if err != nil {
 			continue
 		}
 		if hwnd, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(ptr)), 0); hwnd != 0 {
-			return hwnd
+			found = hwnd
+			break
 		}
 	}
-	return 0
+
+	everythingWndCacheMu.Lock()
+	everythingWndCached = found
+	everythingWndCachedAt = time.Now()
+	everythingWndCacheMu.Unlock()
+	return found
 }
 
 // IsRunning reports whether an Everything IPC window is currently active.
@@ -284,7 +309,7 @@ func Search(query string, maxResults int) ([]Item, error) {
 	select {
 	case items := <-replyCh:
 		return items, nil
-	case <-time.After(1500 * time.Millisecond):
+	case <-time.After(everythingIPCTimeout):
 		return nil, fmt.Errorf("everything IPC query timed out")
 	}
 }

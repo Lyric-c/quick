@@ -399,7 +399,7 @@ func (h *History) cachedDirExists(winPath string) bool {
 		h.dirCache = make(map[string]cachedDirEntry)
 	}
 	if len(h.dirCache) > 256 {
-		clear(h.dirCache)
+		h.evictDirCache()
 	}
 	prev := h.dirCache[key]
 	prev.exists = exists
@@ -428,7 +428,7 @@ func (h *History) cachedSubdirs(winPath string) []string {
 		h.dirCache = make(map[string]cachedDirEntry)
 	}
 	if len(h.dirCache) > 256 {
-		clear(h.dirCache)
+		h.evictDirCache()
 	}
 	prev := h.dirCache[key]
 	prev.exists = len(subs) > 0 || prev.exists
@@ -438,6 +438,35 @@ func (h *History) cachedSubdirs(winPath string) []string {
 	h.dirCache[key] = prev
 	h.mu.Unlock()
 	return subs
+}
+
+// evictDirCache trims the directory cache without wiping all entries:
+// expired entries are removed first, then the oldest by expiry until under cap.
+func (h *History) evictDirCache() {
+	now := time.Now()
+	for k, c := range h.dirCache {
+		if now.After(c.expires) {
+			delete(h.dirCache, k)
+		}
+	}
+	if len(h.dirCache) <= 256 {
+		return
+	}
+	type kv struct {
+		key string
+		exp time.Time
+	}
+	items := make([]kv, 0, len(h.dirCache))
+	for k, c := range h.dirCache {
+		items = append(items, kv{key: k, exp: c.expires})
+	}
+	slices.SortFunc(items, func(a, b kv) int {
+		return a.exp.Compare(b.exp)
+	})
+	toRemove := len(items) - 256
+	for i := 0; i < toRemove && i < len(items); i++ {
+		delete(h.dirCache, items[i].key)
+	}
 }
 
 func completeDirectoryPath(rawTrimmed, winPath string, existsFn func(string) bool, subdirsFn func(string) []string) []launcher.Result {

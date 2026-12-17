@@ -149,9 +149,9 @@ func (a *App) helpResults(term string) []launcher.Result {
 	}
 	var filtered []launcher.Result
 	for _, r := range all {
-		_, okTitle := search.ScoreText(r.Title, trimmed)
-		_, okSub := search.ScoreText(r.Subtitle, trimmed)
-		_, okPath := search.ScoreText(r.Path, trimmed)
+		_, okTitle := search.ScorePinyin(r.Title, trimmed)
+		_, okSub := search.ScorePinyin(r.Subtitle, trimmed)
+		_, okPath := search.ScorePinyin(r.Path, trimmed)
 		if okTitle || okSub || okPath {
 			filtered = append(filtered, r)
 		}

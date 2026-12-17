@@ -8,7 +8,14 @@ import (
 	"github.com/mozillazg/go-pinyin"
 )
 
-var pinyinCache sync.Map
+const pinyinCacheMax = 2048
+
+type pinyinCacheStore struct {
+	mu sync.Mutex
+	m  map[string][]string
+}
+
+var pinyinCache = &pinyinCacheStore{m: make(map[string][]string)}
 
 // containsNonASCII reports whether s has any rune outside the ASCII range.
 func containsNonASCII(s string) bool {
@@ -28,9 +35,12 @@ func PinyinKeys(s string) []string {
 	if !containsNonASCII(s) {
 		return []string{s}
 	}
-	if v, ok := pinyinCache.Load(s); ok {
-		return v.([]string)
+	pinyinCache.mu.Lock()
+	if v, ok := pinyinCache.m[s]; ok {
+		pinyinCache.mu.Unlock()
+		return v
 	}
+	pinyinCache.mu.Unlock()
 
 	args := pinyin.NewArgs()
 	args.Style = pinyin.Normal
@@ -59,7 +69,12 @@ func PinyinKeys(s string) []string {
 		seen[k] = struct{}{}
 		out = append(out, k)
 	}
-	pinyinCache.Store(s, out)
+	pinyinCache.mu.Lock()
+	if len(pinyinCache.m) >= pinyinCacheMax {
+		pinyinCache.m = make(map[string][]string)
+	}
+	pinyinCache.m[s] = out
+	pinyinCache.mu.Unlock()
 	return out
 }
 

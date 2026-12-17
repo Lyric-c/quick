@@ -168,7 +168,7 @@ func elevateServiceAction(name string, op Operation) error {
 	if err != nil {
 		return err
 	}
-	args := fmt.Sprintf(`--svc-action %s "%s"`, string(op), strings.ReplaceAll(name, `"`, `\"`))
+	args := "--svc-action " + quoteArg(string(op)) + " " + quoteArg(name)
 	return winapi.RunAsAdmin(exe, args)
 }
 
@@ -256,6 +256,47 @@ func controlDirect(name string, op Operation) error {
 	default:
 		return fmt.Errorf("unknown service operation %q", op)
 	}
+}
+
+// quoteArg quotes a single command-line argument following CommandLineToArgvW rules.
+func quoteArg(s string) string {
+	if s == "" {
+		return `""`
+	}
+	if !strings.ContainsAny(s, " \t\n\v\"") {
+		return s
+	}
+	var b strings.Builder
+	b.WriteByte('"')
+	i := 0
+	for i < len(s) {
+		n := 0
+		for i < len(s) && s[i] == '\\' {
+			n++
+			i++
+		}
+		if i == len(s) {
+			for j := 0; j < n*2; j++ {
+				b.WriteByte('\\')
+			}
+			break
+		}
+		if s[i] == '"' {
+			for j := 0; j < n*2+1; j++ {
+				b.WriteByte('\\')
+			}
+			b.WriteByte('"')
+			i++
+		} else {
+			for j := 0; j < n; j++ {
+				b.WriteByte('\\')
+			}
+			b.WriteByte(s[i])
+			i++
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 func waitForState(svc windows.Handle, target uint32, timeout time.Duration) error {
