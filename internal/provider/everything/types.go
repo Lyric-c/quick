@@ -157,8 +157,15 @@ func readUTF16LE(b []byte) string {
 }
 
 func fileActions(isDir bool) []launcher.ActionButton {
+	openBtn := launcher.ActionButton{
+		ID:       launcher.ActionPrimary,
+		Label:    "Open",
+		Shortcut: "Enter",
+		Tooltip:  "Open (Enter)",
+	}
 	if isDir {
 		return []launcher.ActionButton{
+			openBtn,
 			{
 				ID:       launcher.ActionOpenFolder,
 				Label:    "Folder",
@@ -174,6 +181,7 @@ func fileActions(isDir bool) []launcher.ActionButton {
 		}
 	}
 	return []launcher.ActionButton{
+		openBtn,
 		{
 			ID:       launcher.ActionRunAsAdmin,
 			Label:    "Admin",

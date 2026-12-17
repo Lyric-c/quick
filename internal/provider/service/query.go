@@ -282,15 +282,17 @@ func serviceActions(state string) []launcher.ActionButton {
 	}
 	if state == "running" || state == "paused" {
 		actions = append(actions, launcher.ActionButton{
-			ID:      launcher.ActionRestart,
-			Label:   "Restart",
-			Tooltip: "Restart service",
+			ID:       launcher.ActionRestart,
+			Label:    "Restart",
+			Shortcut: "Ctrl+R",
+			Tooltip:  "Restart service (Ctrl+R)",
 		})
 	}
 	actions = append(actions, launcher.ActionButton{
-		ID:      launcher.ActionOpenServices,
-		Label:   "Services",
-		Tooltip: "Open Windows Services (services.msc)",
+		ID:       launcher.ActionOpenServices,
+		Label:    "Services",
+		Shortcut: "Ctrl+Shift+S",
+		Tooltip:  "Open Windows Services (services.msc) (Ctrl+Shift+S)",
 	})
 	return actions
 }

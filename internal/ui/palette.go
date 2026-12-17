@@ -516,6 +516,14 @@ func (a *App) handleWindowShortcuts(c *mui.Context) {
 		a.runSelectedAction(launcher.ActionOpenFolder)
 		return
 	}
+	if a.parsed.Mode == launcher.ModeService && c.Shortcut(mui.Ctrl, mui.KeyR) {
+		a.runSelectedAction(launcher.ActionRestart)
+		return
+	}
+	if a.parsed.Mode == launcher.ModeService && c.Shortcut(mui.Ctrl|mui.Shift, mui.KeyS) {
+		a.runSelectedAction(launcher.ActionOpenServices)
+		return
+	}
 	if c.Shortcut(mui.Ctrl, mui.KeyC) && (!c.FocusTakesText() || !a.hasTextSel) {
 		a.runSelectedAction(launcher.ActionCopyPath)
 	}
@@ -572,6 +580,12 @@ func (a *App) buildSearchBar(c *mui.Context) {
 				return true
 			case k.Key == mui.KeyE && k.Mods == (mui.Ctrl|mui.Shift):
 				a.runSelectedAction(launcher.ActionOpenFolder)
+				return true
+			case k.Key == mui.KeyR && k.Mods == mui.Ctrl && a.parsed.Mode == launcher.ModeService:
+				a.runSelectedAction(launcher.ActionRestart)
+				return true
+			case k.Key == mui.KeyS && k.Mods == (mui.Ctrl|mui.Shift) && a.parsed.Mode == launcher.ModeService:
+				a.runSelectedAction(launcher.ActionOpenServices)
 				return true
 			case k.Key == mui.KeyC && k.Mods == mui.Ctrl && !a.hasTextSel:
 				a.runSelectedAction(launcher.ActionCopyPath)

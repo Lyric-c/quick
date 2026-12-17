@@ -330,8 +330,15 @@ func sourceBadge(e Entry) string {
 }
 
 func programActions(e Entry) []launcher.ActionButton {
+	openBtn := launcher.ActionButton{
+		ID:       launcher.ActionPrimary,
+		Label:    "Open",
+		Shortcut: "Enter",
+		Tooltip:  "Open (Enter)",
+	}
 	if e.IsUWP {
 		return []launcher.ActionButton{
+			openBtn,
 			{
 				ID:       launcher.ActionCopyPath,
 				Label:    "Copy",
@@ -341,6 +348,7 @@ func programActions(e Entry) []launcher.ActionButton {
 		}
 	}
 	return []launcher.ActionButton{
+		openBtn,
 		{
 			ID:       launcher.ActionRunAsAdmin,
 			Label:    "Admin",

@@ -10,7 +10,7 @@
 - **程序搜索（无前缀或 `.` 前缀）**：整合已安装应用（含系统/商店应用）、开始菜单与桌面快捷方式（`.lnk`/`.url`/`.exe`）、注册表 `App Paths` 与 `PATH` 可执行程序，支持启动频次加权（MRU）。
 - **Everything 全盘文件搜索（`/f `）**：直接通过 Windows IPC（`WM_COPYDATA`）与本机运行中的 Everything 通信（无需外置 DLL），内置防抖与异步系统类型图标展示，显示完整路径。
 - **目录快速跳转与历史（`/d `）**：支持类 Linux 路径（如 `/f/co` 自动补全为 `F:\code`）、选中目录后按 `/` 自动钻取下级目录、fzf 风格跨段模糊匹配（如 `coquic` 匹配 `F:\code\quick`），无历史时展示本机可用盘符入口，并以新建资源管理器窗口打开。
-- **Windows 服务管理（`/s `）**：列出并过滤系统服务，支持运行状态/启动类型过滤，以及直接启停、重启、UAC 提权与跳转 `services.msc`。
+- **Windows 服务管理（`/s `）**：列出并过滤系统服务，支持运行状态/启动类型过滤，以及直接启停、重启、UAC 提权与跳转 `services.msc`；启停/重启完成后会通过系统通知反馈操作结果（成功、失败原因或已提权发起）。
 - **绿色便携 & 多语言**：支持简体中文（默认）与 English，可在托盘菜单实时切换；所有配置、日志与目录历史均保存在 `quick.exe` 同目录下。
 
 ---
@@ -36,7 +36,7 @@
 | **程序搜索** | 无前缀 或 `.` | 搜索已安装应用、快捷方式、App Paths 与 PATH 程序 | `Enter` 启动 · `Ctrl+Shift+Enter` 管理员运行 · `Ctrl+Shift+E` 打开所在目录 · `Ctrl+C` 复制路径 |
 | **文件搜索** | `/f ` | 通过运行中的 Everything 搜索文件/文件夹（支持 `/c/xxx` 风格路径输入）；未检测到 Everything 时提示并提供一键启动 | `Enter` 打开 · `Ctrl+Shift+Enter` 管理员运行 · `Ctrl+Shift+E` 打开所在目录 · `Ctrl+C` 复制路径 |
 | **目录跳转** | `/d ` | 输入路径实时补全（如 `/d /f/co`）；选中目录按 `/` 自动补全为 `/d /f/code/` 并列出子目录；支持输入关键词 fzf 模糊匹配最近访问目录 | `Enter` 新建资源管理器窗口打开并记录历史 · `Ctrl+C` 复制路径 |
-| **服务管理** | `/s ` | 支持 `status:running\|stopped\|paused`、`startup:auto\|manual\|disabled` 与关键词过滤（如 `/s status:running spool`） | `Enter` 启动/停止/恢复 · `Ctrl+Shift+Enter` UAC 提权执行 · `Tab` 按钮可触发重启 / 打开 `services.msc` |
+| **服务管理** | `/s ` | 支持 `status:running\|stopped\|paused`、`startup:auto\|manual\|disabled` 与关键词过滤（如 `/s status:running spool`） | `Enter` 启动/停止/恢复 · `Ctrl+R` 重启 · `Ctrl+Shift+S` 打开 `services.msc` · `Ctrl+Shift+Enter` UAC 提权执行 |
 | **帮助视图** | `/help ` | 列出所有模式说明、快捷键与配置文件入口（可输入 `/help 关键词` 过滤） | `Enter` 快速填入对应命令或打开配置文件 |
 
 ---

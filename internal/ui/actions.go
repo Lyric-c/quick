@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/egoist/mygo"
 	"quick/internal/applog"
 	"quick/internal/i18n"
@@ -173,28 +176,82 @@ func (a *App) executeServiceAction(res launcher.Result, action launcher.ActionID
 			applog.Warnf("open services.msc: %v", err)
 		}
 	case launcher.ActionPrimary:
-		a.runServiceControl(res.ServiceName, service.OpToggle, false)
+		a.runServiceControl(res, service.OpToggle, false)
 	case launcher.ActionRunAsAdmin:
-		a.runServiceControl(res.ServiceName, service.OpToggle, true)
+		a.runServiceControl(res, service.OpToggle, true)
 	case launcher.ActionRestart:
-		a.runServiceControl(res.ServiceName, service.OpRestart, false)
+		a.runServiceControl(res, service.OpRestart, false)
 	}
 }
 
-func (a *App) runServiceControl(name string, op service.Operation, forceAdmin bool) {
+func (a *App) runServiceControl(res launcher.Result, op service.Operation, forceAdmin bool) {
+	name := res.ServiceName
+	display := res.Title
+	if strings.TrimSpace(display) == "" {
+		display = name
+	}
 	a.hide()
 	go func() {
-		if err := service.Control(name, op, forceAdmin); err != nil {
+		state, err := service.Control(name, op, forceAdmin)
+		if err != nil {
 			applog.Warnf("service %s %s: %v", op, name, err)
-			if a.panel != nil {
-				a.panel.Update(func() {
-					a.statusMsg = err.Error()
-				})
-			}
-			return
+		} else {
+			a.refreshServices(true)
 		}
-		a.refreshServices(true)
+		a.notifyServiceResult(display, name, op, state, err)
 	}()
+}
+
+// serviceResultNotify builds the toast title/body for a finished service
+// operation. An empty finalState with no error means the operation was
+// handed to an elevated helper whose outcome this process cannot observe.
+func serviceResultNotify(tr i18n.Strings, display string, op service.Operation, finalState string, err error) (title, body string) {
+	title = display
+	verb := serviceOpVerb(tr, op, finalState)
+	if err != nil {
+		body = fmt.Sprintf(tr.NotifySvcFailFmt, verb, err.Error())
+		return title, body
+	}
+	if finalState == "" {
+		body = fmt.Sprintf(tr.NotifySvcElevatedFmt, verb)
+		return title, body
+	}
+	body = fmt.Sprintf(tr.NotifySvcSuccessFmt, verb, tr.ServiceState(finalState))
+	return title, body
+}
+
+func serviceOpVerb(tr i18n.Strings, op service.Operation, finalState string) string {
+	switch op {
+	case service.OpRestart:
+		return tr.ActRestartLabel
+	case service.OpStart:
+		return tr.ActStartLabel
+	case service.OpStop:
+		return tr.ActStopLabel
+	case service.OpResume:
+		return tr.ActResumeLabel
+	default: // OpToggle: verb follows the state actually reached.
+		if finalState == "stopped" {
+			return tr.ActStopLabel
+		}
+		return tr.ActStartLabel
+	}
+}
+
+func (a *App) notifyServiceResult(display, name string, op service.Operation, finalState string, err error) {
+	title, body := serviceResultNotify(a.tr(), display, op, finalState, err)
+	if !mygo.NotificationsSupported() {
+		applog.Warnf("service notification unavailable: %s %s", title, body)
+		return
+	}
+	n := mygo.NewNotification(mygo.NotificationOptions{
+		ID:    "svc:" + name,
+		Title: title,
+		Body:  body,
+	})
+	if err := n.Show(); err != nil {
+		applog.Warnf("show service notification: %v", err)
+	}
 }
 
 func localizedAction(tr i18n.Strings, res launcher.Result, act launcher.ActionButton) (label, tip string) {
@@ -230,6 +287,9 @@ func localizedAction(tr i18n.Strings, res launcher.Result, act launcher.ActionBu
 				return tr.ActOpenDirLabel, tr.ActFolderTip
 			}
 			return tr.ActUseCmdLabel, tr.ActUseCmdTip
+		}
+		if res.Kind == launcher.KindProgram || res.Kind == launcher.KindFile {
+			return tr.ActOpenLabel, tr.ActOpenTip
 		}
 		if res.Kind == launcher.KindCommand {
 			return tr.ActUseCmdLabel, tr.ActUseCmdTip

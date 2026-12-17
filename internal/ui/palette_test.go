@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"testing"
 
 	mui "github.com/egoist/mygo/ui"
@@ -39,8 +40,15 @@ func TestPaletteViewRendersAllModes(t *testing.T) {
 	if len(app.results) != 1 || app.results[0].Title != "Notepad" {
 		t.Fatalf("program search results = %+v, want Notepad", app.results)
 	}
-	if !tt.HasText("管理员") || !tt.HasText("目录") || !tt.HasText("复制") {
+	if !tt.HasText("打开") || !tt.HasText("管理员") || !tt.HasText("目录") || !tt.HasText("复制") {
 		t.Fatalf("expected Chinese action button labels, got texts: %v", tt.Texts())
+	}
+	// Footer shortcut hints live at bottom-right; the left toggle hint stays.
+	if !tt.HasText("运行   Ctrl+Shift+↵ 管理员") || !tt.HasText("Tab 按钮") {
+		t.Fatalf("expected bottom-right footer shortcut hints, got texts: %v", tt.Texts())
+	}
+	if !tt.HasText("托盘菜单") {
+		t.Fatalf("expected left footer hint (toggle/tray menu) to remain, got texts: %v", tt.Texts())
 	}
 
 	// Program search with "." prefix.
@@ -94,6 +102,9 @@ func TestPaletteViewRendersAllModes(t *testing.T) {
 	}
 	if !tt.HasText("运行中") || !tt.HasText("停止") || !tt.HasText("重启") {
 		t.Fatalf("expected Chinese service state/action labels, got texts: %v", tt.Texts())
+	}
+	if !tt.HasText("Ctrl+R 重启") {
+		t.Fatalf("expected bottom-right service restart shortcut hint, got texts: %v", tt.Texts())
 	}
 
 	// File search with default "/f" prefix when Everything is not running (on Linux).
@@ -167,6 +178,38 @@ func TestPaletteViewRendersAllModes(t *testing.T) {
 	app.runSelectedAction(launcher.ActionPrimary)
 	if app.query != "/f " || app.parsed.Mode != launcher.ModeFile {
 		t.Fatalf("executing help command row yielded query=%q mode=%v, want \"/f \" / ModeFile", app.query, app.parsed.Mode)
+	}
+}
+
+func TestServiceResultNotify(t *testing.T) {
+	zh := i18n.Text(i18n.LangZH)
+	en := i18n.Text(i18n.LangEN)
+	errBoom := errors.New("access denied")
+
+	cases := []struct {
+		name       string
+		tr         i18n.Strings
+		display    string
+		op         service.Operation
+		finalState string
+		err        error
+		wantTitle  string
+		wantBody   string
+	}{
+		{"toggle started", zh, "Print Spooler", service.OpToggle, "running", nil, "Print Spooler", "启动成功，当前状态：运行中"},
+		{"toggle stopped", zh, "Print Spooler", service.OpToggle, "stopped", nil, "Print Spooler", "停止成功，当前状态：已停止"},
+		{"restart", zh, "Print Spooler", service.OpRestart, "running", nil, "Print Spooler", "重启成功，当前状态：运行中"},
+		{"elevated pending", zh, "Print Spooler", service.OpToggle, "", nil, "Print Spooler", "启动已以管理员身份发起，正在执行…"},
+		{"failure", zh, "Print Spooler", service.OpToggle, "", errBoom, "Print Spooler", "启动失败：access denied"},
+		{"english success", en, "Print Spooler", service.OpToggle, "running", nil, "Print Spooler", "Start succeeded, current state: Running"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			title, body := serviceResultNotify(tc.tr, tc.display, tc.op, tc.finalState, tc.err)
+			if title != tc.wantTitle || body != tc.wantBody {
+				t.Fatalf("serviceResultNotify = (%q, %q), want (%q, %q)", title, body, tc.wantTitle, tc.wantBody)
+			}
+		})
 	}
 }
 

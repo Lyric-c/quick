@@ -36,6 +36,9 @@ func TestParseQuery(t *testing.T) {
 		{"/d/c/code/quick", ModeProgram, "/d/c/code/quick"},
 		{"/d quick", ModeFolder, "quick"},
 		{"/desktop", ModeProgram, "/desktop"},
+		// "/c" is not a built-in command; like other unknown slash input it falls back to program search.
+		{"/c", ModeProgram, "/c"},
+		{"/c foo", ModeProgram, "/c foo"},
 		{"/h", ModeCommand, "/h"},
 		{"/help", ModeCommand, "/help"},
 		{"/help ", ModeHelp, ""},

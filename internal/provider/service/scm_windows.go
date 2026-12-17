@@ -144,23 +144,32 @@ func startTypeString(st uint32) string {
 	}
 }
 
-// Control executes a service lifecycle operation. If forceAdmin is true or SCM
-// returns ERROR_ACCESS_DENIED, it triggers an elevated self-invocation via UAC.
-func Control(name string, op Operation, forceAdmin bool) error {
+// Control executes a service lifecycle operation and reports the state the
+// service reached. If forceAdmin is true or SCM returns ERROR_ACCESS_DENIED,
+// it triggers an elevated self-invocation via UAC and reports an empty state:
+// the elevated helper's outcome is not observable by this process.
+func Control(name string, op Operation, forceAdmin bool) (string, error) {
 	if forceAdmin && !winapi.IsElevated() {
-		return elevateServiceAction(name, op)
+		if err := elevateServiceAction(name, op); err != nil {
+			return "", err
+		}
+		return "", nil
 	}
 
-	err := controlDirect(name, op)
+	state, err := controlDirect(name, op)
 	if err != nil && errors.Is(err, windows.ERROR_ACCESS_DENIED) && !winapi.IsElevated() {
-		return elevateServiceAction(name, op)
+		if err := elevateServiceAction(name, op); err != nil {
+			return "", err
+		}
+		return "", nil
 	}
-	return err
+	return state, err
 }
 
 // RunElevatedAction executes a service operation directly (used by --svc-action).
 func RunElevatedAction(name string, op Operation) error {
-	return controlDirect(name, op)
+	_, err := controlDirect(name, op)
+	return err
 }
 
 func elevateServiceAction(name string, op Operation) error {
@@ -172,16 +181,16 @@ func elevateServiceAction(name string, op Operation) error {
 	return winapi.RunAsAdmin(exe, args)
 }
 
-func controlDirect(name string, op Operation) error {
+func controlDirect(name string, op Operation) (string, error) {
 	scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer windows.CloseServiceHandle(scm)
 
 	namePtr, err := windows.UTF16PtrFromString(name)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	access := uint32(windows.SERVICE_QUERY_STATUS)
@@ -200,14 +209,14 @@ func controlDirect(name string, op Operation) error {
 
 	svc, err := windows.OpenService(scm, namePtr, access)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer windows.CloseServiceHandle(svc)
 
 	var status windows.SERVICE_STATUS_PROCESS
 	var needed uint32
 	if err := windows.QueryServiceStatusEx(svc, windows.SC_STATUS_PROCESS_INFO, (*byte)(unsafe.Pointer(&status)), uint32(unsafe.Sizeof(status)), &needed); err != nil {
-		return err
+		return "", err
 	}
 
 	if op == OpToggle {
@@ -224,37 +233,49 @@ func controlDirect(name string, op Operation) error {
 	switch op {
 	case OpStart:
 		if err := windows.StartService(svc, 0, nil); err != nil {
-			return err
+			return "", err
 		}
-		return waitForState(svc, windows.SERVICE_RUNNING, 10*time.Second)
+		if err := waitForState(svc, windows.SERVICE_RUNNING, 10*time.Second); err != nil {
+			return "", err
+		}
+		return "running", nil
 	case OpStop:
 		var s windows.SERVICE_STATUS
 		if err := windows.ControlService(svc, windows.SERVICE_CONTROL_STOP, &s); err != nil {
-			return err
+			return "", err
 		}
-		return waitForState(svc, windows.SERVICE_STOPPED, 10*time.Second)
+		if err := waitForState(svc, windows.SERVICE_STOPPED, 10*time.Second); err != nil {
+			return "", err
+		}
+		return "stopped", nil
 	case OpResume:
 		var s windows.SERVICE_STATUS
 		if err := windows.ControlService(svc, windows.SERVICE_CONTROL_CONTINUE, &s); err != nil {
-			return err
+			return "", err
 		}
-		return waitForState(svc, windows.SERVICE_RUNNING, 10*time.Second)
+		if err := waitForState(svc, windows.SERVICE_RUNNING, 10*time.Second); err != nil {
+			return "", err
+		}
+		return "running", nil
 	case OpRestart:
 		if status.CurrentState != windows.SERVICE_STOPPED {
 			var s windows.SERVICE_STATUS
 			if err := windows.ControlService(svc, windows.SERVICE_CONTROL_STOP, &s); err != nil {
-				return err
+				return "", err
 			}
 			if err := waitForState(svc, windows.SERVICE_STOPPED, 10*time.Second); err != nil {
-				return err
+				return "", err
 			}
 		}
 		if err := windows.StartService(svc, 0, nil); err != nil {
-			return err
+			return "", err
 		}
-		return waitForState(svc, windows.SERVICE_RUNNING, 10*time.Second)
+		if err := waitForState(svc, windows.SERVICE_RUNNING, 10*time.Second); err != nil {
+			return "", err
+		}
+		return "running", nil
 	default:
-		return fmt.Errorf("unknown service operation %q", op)
+		return "", fmt.Errorf("unknown service operation %q", op)
 	}
 }
 

@@ -100,7 +100,7 @@ func (a *App) helpResults(term string) []launcher.Result {
 			ID:       "help:program",
 			Kind:     launcher.KindHelp,
 			Title:    fmt.Sprintf(tr.HelpProgTitle, progPrefix),
-			Subtitle: fmt.Sprintf(tr.HelpProgSubFmt, tr.FooterHintProgram),
+			Subtitle: tr.HelpProgSub,
 			Badge:    "cmd",
 			Path:     cmdPrefixForInput(progPrefix),
 			Actions:  useBtn,
