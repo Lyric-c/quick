@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -69,5 +70,39 @@ func TestConfigEnsureAndLoadCustomPrefixes(t *testing.T) {
 	// Conflict detection should report duplicate prefixes.
 	if c := CheckPrefixConflicts(Prefixes{File: "/f", Folder: "/f", Service: "/s", Help: "/help"}); len(c) != 1 {
 		t.Fatalf("CheckPrefixConflicts = %v, want 1 conflict", c)
+	}
+}
+
+func TestInvalidConfigBacksUpBeforeOverwrite(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "quick.json")
+	bad := []byte("{not valid json")
+	if err := os.WriteFile(cfgPath, bad, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg, needsWrite := loadFile(cfgPath)
+	if needsWrite {
+		t.Errorf("invalid config should not trigger automatic overwrite during loadFile")
+	}
+	if cfg.Language != "zh" || cfg.Prefixes != DefaultPrefixes() {
+		t.Fatalf("invalid config should yield defaults, got %+v", cfg)
+	}
+	if got, _ := os.ReadFile(cfgPath); !bytes.Equal(got, bad) {
+		t.Fatalf("loadFile unexpectedly modified the invalid config file")
+	}
+
+	if err := saveFile(cfgPath, Default()); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := os.ReadFile(cfgPath + ".bak")
+	if err != nil {
+		t.Fatalf("expected invalid config backup: %v", err)
+	}
+	if !bytes.Equal(backup, bad) {
+		t.Fatalf("backup = %q, want %q", backup, bad)
+	}
+	loaded, outdated := loadFile(cfgPath)
+	if outdated || loaded.Language != "zh" || loaded.Prefixes != DefaultPrefixes() {
+		t.Fatalf("reloaded config = %+v (outdated=%v), want defaults", loaded, outdated)
 	}
 }

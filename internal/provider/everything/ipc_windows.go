@@ -23,7 +23,8 @@ const (
 	wmCopyData = 0x004A
 	wmQuit     = 0x0012
 
-	msgfltAllow = 1
+	msgfltAllow     = 1
+	smtoAbortIfHung = 0x0002
 
 	everythingIPCWndClass      = "EVERYTHING_TASKBAR_NOTIFICATION"
 	everythingIPCWndClass15a   = "EVERYTHING_TASKBAR_NOTIFICATION_(1.5a)"
@@ -35,7 +36,7 @@ const (
 var (
 	user32                          = windows.NewLazySystemDLL("user32.dll")
 	procFindWindowW                 = user32.NewProc("FindWindowW")
-	procSendMessageW                = user32.NewProc("SendMessageW")
+	procSendMessageTimeoutW         = user32.NewProc("SendMessageTimeoutW")
 	procRegisterClassExW            = user32.NewProc("RegisterClassExW")
 	procCreateWindowExW             = user32.NewProc("CreateWindowExW")
 	procDefWindowProcW              = user32.NewProc("DefWindowProcW")
@@ -205,19 +206,28 @@ func parseIPCList(lpData uintptr, cbData uint32) []Item {
 }
 
 var (
-	everythingWndCacheMu sync.Mutex
-	everythingWndCached  uintptr
+	everythingWndCacheMu  sync.Mutex
+	everythingWndCached   uintptr
 	everythingWndCachedAt time.Time
 )
 
-const everythingWndCacheTTL = 2 * time.Second
+const (
+	everythingWndCacheTTL         = 2 * time.Second
+	everythingWndNegativeCacheTTL = 500 * time.Millisecond
+)
 
 func findEverythingWindow() uintptr {
 	everythingWndCacheMu.Lock()
-	if everythingWndCached != 0 && time.Since(everythingWndCachedAt) < everythingWndCacheTTL {
-		h := everythingWndCached
-		everythingWndCacheMu.Unlock()
-		return h
+	if !everythingWndCachedAt.IsZero() {
+		ttl := everythingWndCacheTTL
+		if everythingWndCached == 0 {
+			ttl = everythingWndNegativeCacheTTL
+		}
+		if time.Since(everythingWndCachedAt) < ttl {
+			h := everythingWndCached
+			everythingWndCacheMu.Unlock()
+			return h
+		}
 	}
 	everythingWndCacheMu.Unlock()
 
@@ -238,6 +248,13 @@ func findEverythingWindow() uintptr {
 	everythingWndCachedAt = time.Now()
 	everythingWndCacheMu.Unlock()
 	return found
+}
+
+func invalidateEverythingWindowCache() {
+	everythingWndCacheMu.Lock()
+	everythingWndCached = 0
+	everythingWndCachedAt = time.Time{}
+	everythingWndCacheMu.Unlock()
 }
 
 // IsRunning reports whether an Everything IPC window is currently active.
@@ -296,10 +313,21 @@ func Search(query string, maxResults int) ([]Item, error) {
 		lpData: uintptr(unsafe.Pointer(&buf[0])),
 	}
 
-	r, _, sendErr := procSendMessageW.Call(targetHwnd, wmCopyData, c.hwnd, uintptr(unsafe.Pointer(&cds)))
+	var sendResult uintptr
+	timeoutMS := uintptr(everythingIPCTimeout / time.Millisecond)
+	r, _, sendErr := procSendMessageTimeoutW.Call(
+		targetHwnd,
+		wmCopyData,
+		c.hwnd,
+		uintptr(unsafe.Pointer(&cds)),
+		smtoAbortIfHung,
+		timeoutMS,
+		uintptr(unsafe.Pointer(&sendResult)),
+	)
 	runtime.KeepAlive(buf)
 	runtime.KeepAlive(&cds)
 	if r == 0 {
+		invalidateEverythingWindowCache()
 		if findEverythingWindow() == 0 {
 			return nil, ErrNotRunning
 		}

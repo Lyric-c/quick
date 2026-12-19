@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	mui "github.com/egoist/mygo/ui"
@@ -186,6 +187,75 @@ func TestPaletteViewRendersAllModes(t *testing.T) {
 	app.runSelectedAction(launcher.ActionPrimary)
 	if app.query != "/f " || app.parsed.Mode != launcher.ModeFile {
 		t.Fatalf("executing help command row yielded query=%q mode=%v, want \"/f \" / ModeFile", app.query, app.parsed.Mode)
+	}
+}
+
+func TestServiceMemoryAndHelpTexts(t *testing.T) {
+	app := NewApp(config.Config{Language: "zh"})
+	app.programs = program.NewIndex(nil)
+	app.services.SetServices([]service.Info{
+		{Name: "Spooler", DisplayName: "Print Spooler", State: "running", StartType: "automatic"},
+		{Name: "wuauserv", DisplayName: "Windows Update", State: "stopped", StartType: "manual"},
+	})
+
+	// Failures and unobserved elevated operations must not become remembered.
+	app.recordServiceOperation("Spooler", "running", errors.New("access denied"))
+	if app.lastServiceName != "" {
+		t.Fatalf("failed operation recorded %q, want empty", app.lastServiceName)
+	}
+	app.recordServiceOperation("Spooler", "", nil)
+	if app.lastServiceName != "" {
+		t.Fatalf("unobserved elevated operation recorded %q, want empty", app.lastServiceName)
+	}
+	app.recordServiceOperation("wuauserv", "stopped", nil)
+	if app.lastServiceName != "wuauserv" {
+		t.Fatalf("confirmed operation recorded %q, want wuauserv", app.lastServiceName)
+	}
+
+	// Entering the empty service list re-selects the remembered service.
+	app.query = "/s "
+	app.filter()
+	if len(app.results) < 2 {
+		t.Fatalf("service results = %d, want at least 2", len(app.results))
+	}
+	if app.chosen < 0 || app.chosen >= len(app.results) || app.results[app.chosen].ServiceName != "wuauserv" {
+		t.Fatalf("remembered service not selected: chosen=%d results=%+v", app.chosen, app.results)
+	}
+
+	// A non-empty keyword query keeps normal ranking.
+	app.query = "/s spool"
+	app.filter()
+	if len(app.results) == 0 || app.results[app.chosen].ServiceName != "Spooler" {
+		t.Fatalf("non-empty service query selected %+v, want Spooler", app.results)
+	}
+
+	// Help with the program prefix disabled must not advertise "." or offer a Use action.
+	disabled := NewApp(config.Config{
+		Language: "zh",
+		Prefixes: config.Prefixes{File: "/f", Folder: "/d", Service: "/s", Program: "", Help: "/help"},
+	})
+	tr := disabled.tr()
+	helpAll := disabled.helpResults("")
+	var progRes, cfgRes *launcher.Result
+	for i := range helpAll {
+		switch helpAll[i].ID {
+		case "help:program":
+			progRes = &helpAll[i]
+		case "help:config":
+			cfgRes = &helpAll[i]
+		}
+	}
+	if progRes == nil || cfgRes == nil {
+		t.Fatalf("helpResults missing program/config entries: %+v", helpAll)
+	}
+	if progRes.Title != tr.HelpProgTitleNoPrefix || progRes.Path != "" || len(progRes.Actions) != 0 {
+		t.Fatalf("disabled program prefix help entry = %+v", progRes)
+	}
+	if len(cfgRes.Actions) == 0 || cfgRes.Actions[0].Tooltip != tr.ActOpenConfigTip {
+		t.Fatalf("config primary tooltip = %+v, want %q", cfgRes.Actions, tr.ActOpenConfigTip)
+	}
+	if !strings.Contains(cfgRes.Subtitle, "Alt+Space") {
+		t.Fatalf("config help subtitle should show active hotkey fallback chain, got %q", cfgRes.Subtitle)
 	}
 }
 

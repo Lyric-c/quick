@@ -56,9 +56,6 @@ func (a *App) commandSuggestions(term string) []launcher.Result {
 func (a *App) helpResults(term string) []launcher.Result {
 	tr := a.tr()
 	progPrefix := a.prefixes.Program
-	if progPrefix == "" {
-		progPrefix = "."
-	}
 	cmdPrefixForInput := func(p string) string {
 		if launcher.RequiresSpace(p) {
 			return p + " "
@@ -77,9 +74,9 @@ func (a *App) helpResults(term string) []launcher.Result {
 	cfgBtns := []launcher.ActionButton{
 		{
 			ID:       launcher.ActionPrimary,
-			Label:    tr.ActOpenDirLabel,
+			Label:    tr.ActOpenLabel,
 			Shortcut: "Enter",
-			Tooltip:  tr.ActFolderTip,
+			Tooltip:  tr.ActOpenConfigTip,
 		},
 		{
 			ID:       launcher.ActionOpenFolder,
@@ -95,15 +92,31 @@ func (a *App) helpResults(term string) []launcher.Result {
 		},
 	}
 
+	progTitle := tr.HelpProgTitleNoPrefix
+	var progPath string
+	var progActions []launcher.ActionButton
+	if progPrefix != "" {
+		progTitle = fmt.Sprintf(tr.HelpProgTitle, progPrefix)
+		progPath = cmdPrefixForInput(progPrefix)
+		progActions = useBtn
+	}
+	hotkeyHint := a.shortcut
+	if hotkeyHint == "" {
+		hotkeyHint = strings.Join(a.hotkeys, " / ")
+	}
+	if hotkeyHint == "" {
+		hotkeyHint = "-"
+	}
+
 	all := []launcher.Result{
 		{
 			ID:       "help:program",
 			Kind:     launcher.KindHelp,
-			Title:    fmt.Sprintf(tr.HelpProgTitle, progPrefix),
+			Title:    progTitle,
 			Subtitle: tr.HelpProgSub,
 			Badge:    "cmd",
-			Path:     cmdPrefixForInput(progPrefix),
-			Actions:  useBtn,
+			Path:     progPath,
+			Actions:  progActions,
 		},
 		{
 			ID:       "help:file",
@@ -136,7 +149,7 @@ func (a *App) helpResults(term string) []launcher.Result {
 			ID:       "help:config",
 			Kind:     launcher.KindHelp,
 			Title:    tr.HelpConfigTitle,
-			Subtitle: tr.HelpConfigSub,
+			Subtitle: fmt.Sprintf(tr.HelpConfigSubFmt, hotkeyHint),
 			Badge:    "config",
 			Path:     cfgPath,
 			Actions:  cfgBtns,
@@ -147,11 +160,12 @@ func (a *App) helpResults(term string) []launcher.Result {
 	if trimmed == "" {
 		return all
 	}
+	query := search.Prepare(trimmed)
 	var filtered []launcher.Result
 	for _, r := range all {
-		_, okTitle := search.ScorePinyin(r.Title, trimmed)
-		_, okSub := search.ScorePinyin(r.Subtitle, trimmed)
-		_, okPath := search.ScorePinyin(r.Path, trimmed)
+		_, okTitle := query.ScorePinyin(r.Title)
+		_, okSub := query.ScorePinyin(r.Subtitle)
+		_, okPath := query.ScorePinyin(r.Path)
 		if okTitle || okSub || okPath {
 			filtered = append(filtered, r)
 		}

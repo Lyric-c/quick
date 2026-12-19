@@ -194,6 +194,7 @@ func loadFile(path string) (Config, bool) {
 	}
 	var rawMap map[string]json.RawMessage
 	if err := json.Unmarshal(data, &rawMap); err != nil {
+		applog.Warnf("parse config %s: %v; using defaults", path, err)
 		return cfg, false
 	}
 
@@ -201,6 +202,7 @@ func loadFile(path string) (Config, bool) {
 	// Start Version at 0 before unmarshaling so unversioned files are detected as legacy.
 	parsed.Version = 0
 	if err := json.Unmarshal(data, &parsed); err != nil {
+		applog.Warnf("parse config %s: %v; using defaults", path, err)
 		return cfg, false
 	}
 	if parsed.Language == "en" || parsed.Language == "zh" {
@@ -250,5 +252,23 @@ func saveFile(path string, cfg Config) error {
 		return err
 	}
 	data = append(data, '\n')
-	return os.WriteFile(path, data, 0o644)
+	if old, err := os.ReadFile(path); err == nil && len(old) > 0 && !json.Valid(old) {
+		backup := path + ".bak"
+		if writeErr := os.WriteFile(backup, old, 0o644); writeErr == nil {
+			applog.Warnf("config %s was invalid JSON; backed up to %s before overwrite", path, backup)
+		}
+	}
+	return writeFileAtomic(path, data)
+}
+
+func writeFileAtomic(path string, data []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }

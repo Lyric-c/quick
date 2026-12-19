@@ -78,12 +78,23 @@ func PinyinKeys(s string) []string {
 	return out
 }
 
-// ScorePinyin returns the best fzf score of query against any of s's match keys.
+// ScorePinyin returns the best fzf score of query against s or its pinyin keys.
 func ScorePinyin(s, query string) (int, bool) {
+	return Prepare(query).ScorePinyin(s)
+}
+
+// ScorePinyin returns the best fzf score of the prepared query against s or its pinyin keys.
+func (q PreparedQuery) ScorePinyin(s string) (int, bool) {
+	if q.Empty() {
+		return 0, true
+	}
+	if !containsNonASCII(s) {
+		return q.Score(s)
+	}
 	best := 0
 	ok := false
 	for _, key := range PinyinKeys(s) {
-		if sc, matched := ScoreText(key, query); matched {
+		if sc, matched := q.Score(key); matched {
 			if !ok || sc > best {
 				best = sc
 				ok = true

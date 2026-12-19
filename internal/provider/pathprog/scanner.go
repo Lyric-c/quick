@@ -92,6 +92,7 @@ func (idx *Index) Search(query string, limit int) []launcher.Result {
 	if q == "" {
 		return nil
 	}
+	prepared := search.Prepare(q)
 
 	idx.mu.RLock()
 	items := idx.programs
@@ -102,9 +103,9 @@ func (idx *Index) Search(query string, limit int) []launcher.Result {
 		score int
 	}
 
-	var matches []scored
+	matches := make([]scored, 0, min(len(items), 64))
 	for _, p := range items {
-		s, ok := scoreProgram(p, q)
+		s, ok := scoreProgram(p, prepared)
 		if !ok {
 			continue
 		}
@@ -142,11 +143,11 @@ func (idx *Index) Search(query string, limit int) []launcher.Result {
 	return results
 }
 
-func scoreProgram(p Program, query string) (int, bool) {
-	if s, ok := search.ScorePinyin(p.BaseName, query); ok {
+func scoreProgram(p Program, query search.PreparedQuery) (int, bool) {
+	if s, ok := query.ScorePinyin(p.BaseName); ok {
 		return s + extBonus(p.Ext), true
 	}
-	if s, ok := search.ScorePinyin(p.FileName, query); ok {
+	if s, ok := query.ScorePinyin(p.FileName); ok {
 		return s - 10 + extBonus(p.Ext), true
 	}
 	return 0, false

@@ -22,7 +22,7 @@
 | 按键 | 作用 |
 | --- | --- |
 | `Alt+Space` | 显示/隐藏启动器面板（默认优先注册列表第一项，可在 `quick.json` 自定义 `hotkeys` 回退链） |
-| `Esc` | 隐藏面板 |
+| `Esc` | 两段式：输入非空时先清空输入回到空白页（不隐藏）；输入为空时隐藏面板 |
 | `↑` / `↓` | 切换选中结果 |
 | `Tab` | 在当前高亮行的右侧操作按钮间切换焦点 |
 | `Enter` | 执行当前行主操作 |
@@ -36,7 +36,7 @@
 | **程序搜索** | 无前缀 或 `.` | 搜索已安装应用、快捷方式、App Paths 与 PATH 程序 | `Enter` 启动 · `Ctrl+Shift+Enter` 管理员运行 · `Ctrl+Shift+E` 打开所在目录 · `Ctrl+C` 复制路径 |
 | **文件搜索** | `/f ` | 通过运行中的 Everything 搜索文件/文件夹（支持 `/c/xxx` 风格路径输入）；未检测到 Everything 时提示并提供一键启动 | `Enter` 打开 · `Ctrl+Shift+Enter` 管理员运行 · `Ctrl+Shift+E` 打开所在目录 · `Ctrl+C` 复制路径 |
 | **目录跳转** | `/d ` | 输入路径实时补全（如 `/d /f/co`）；选中目录按 `/` 自动补全为 `/d /f/code/` 并列出子目录；支持输入关键词 fzf 模糊匹配最近访问目录 | `Enter` 新建资源管理器窗口打开并记录历史 · `Ctrl+C` 复制路径 |
-| **服务管理** | `/s ` | 支持 `status:running\|stopped\|paused`、`startup:auto\|manual\|disabled` 与关键词过滤（如 `/s status:running spool`） | `Enter` 启动/停止/恢复 · `Ctrl+R` 重启 · `Ctrl+Shift+S` 打开 `services.msc` · `Ctrl+Shift+Enter` UAC 提权执行 |
+| **服务管理** | `/s ` | 支持 `status:running\|stopped\|paused`、`startup:auto\|manual\|disabled` 与关键词过滤（如 `/s status:running spool`）；成功启停/重启后会记住该服务，下次进入服务列表自动选中 | `Enter` 启动/停止/恢复 · `Ctrl+R` 重启 · `Ctrl+Shift+S` 打开 `services.msc` · `Ctrl+Shift+Enter` UAC 提权执行 · `Ctrl+C` 复制服务名 |
 | **帮助视图** | `/help ` | 列出所有模式说明、快捷键与配置文件入口（可输入 `/help 关键词` 过滤） | `Enter` 快速填入对应命令或打开配置文件 |
 
 ---
@@ -47,9 +47,9 @@
 
 | 文件名 | 用途 | 写入策略 |
 | --- | --- | --- |
-| `quick.json` | 语言、日志等级（`log_level`）、全局快捷键（`hotkeys`）与命令前缀配置 | 首次启动自动创建；**旧版或不完整配置启动时自动升级补全至最新版**（保留已有自定义值） |
-| `folder-history.json` | `/d ` 打开过的目录 LRU 历史（最多保留 100 条，淘汰最久未使用） | 启动时读入内存，**仅在正常退出时写入**；异常崩溃时丢弃本次会话变更 |
-| `program-mru.json` | 程序搜索的启动频次权重记录 | 启动时读入内存，**仅在正常退出时写入** |
+| `quick.json` | 语言、日志等级（`log_level`）、全局快捷键（`hotkeys`）与命令前缀配置 | 首次启动自动创建；**旧版或不完整配置启动时自动升级补全至最新版**（保留已有自定义值）；文件损坏时按默认启动，并在下次覆盖前备份为 `quick.json.bak` |
+| `folder-history.json` | `/d ` 打开过的目录 LRU 历史（最多保留 100 条，淘汰最久未使用） | 启动时读入内存，**仅在正常退出时写入**（原子替换）；异常崩溃时丢弃本次会话变更 |
+| `program-mru.json` | 程序搜索的启动频次权重记录 | 启动时读入内存，**仅在正常退出时写入**（原子替换） |
 | `quick.log` | 运行日志与诊断信息（超过 2MB 启动时自动轮转为 `quick.log.1`） | 按配置的日志等级追加写入（默认 `warn`） |
 
 ### 自定义日志等级、快捷键与命令前缀（`quick.json`）

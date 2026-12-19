@@ -155,12 +155,24 @@ func (h *History) Save() error {
 		return err
 	}
 	data = append(data, '\n')
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	if err := writeFileAtomic(path, data); err != nil {
 		return err
 	}
 	h.mu.Lock()
 	h.dirty = false
 	h.mu.Unlock()
+	return nil
+}
+
+func writeFileAtomic(path string, data []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
 	return nil
 }
 
@@ -277,11 +289,12 @@ func (h *History) Search(term string, ops *DirOps, limit int) []launcher.Result 
 	}
 
 	trimmed := strings.TrimSpace(term)
+	query := search.Prepare(trimmed)
 	seen := make(map[string]struct{})
 	var results []launcher.Result
 
 	if winPath, ok := NormalizePath(trimmed); ok {
-		dirMatches := completeDirectoryPath(trimmed, winPath, existsFn, subdirsFn)
+		dirMatches := completeDirectoryPath(trimmed, winPath, limit, existsFn, subdirsFn)
 		for _, r := range dirMatches {
 			key := strings.ToLower(r.Path)
 			if _, dup := seen[key]; dup {
@@ -314,8 +327,8 @@ func (h *History) Search(term string, ops *DirOps, limit int) []launcher.Result 
 			continue
 		}
 		base := folderDisplayName(e.Path)
-		sBase, okBase := search.ScorePinyin(base, trimmed)
-		sFull, okFull := search.ScorePinyin(e.Path, trimmed)
+		sBase, okBase := query.ScorePinyin(base)
+		sFull, okFull := query.ScorePinyin(e.Path)
 		if !okBase && !okFull {
 			continue
 		}
@@ -469,7 +482,7 @@ func (h *History) evictDirCache() {
 	}
 }
 
-func completeDirectoryPath(rawTrimmed, winPath string, existsFn func(string) bool, subdirsFn func(string) []string) []launcher.Result {
+func completeDirectoryPath(rawTrimmed, winPath string, limit int, existsFn func(string) bool, subdirsFn func(string) []string) []launcher.Result {
 	var out []launcher.Result
 	seen := make(map[string]struct{})
 
@@ -499,6 +512,9 @@ func completeDirectoryPath(rawTrimmed, winPath string, existsFn func(string) boo
 		if existsFn(winPath) {
 			add(winPath, "open", 2000)
 			for i, name := range subdirsFn(winPath) {
+				if limit > 0 && len(out) >= limit {
+					break
+				}
 				child := joinWinPath(winPath, name)
 				add(child, "open", 1800-i)
 			}
@@ -520,8 +536,9 @@ func completeDirectoryPath(rawTrimmed, winPath string, existsFn func(string) boo
 			score int
 		}
 		var cands []cand
+		needleQuery := search.Prepare(needle)
 		for _, name := range subdirsFn(parent) {
-			if s, ok := search.ScorePinyin(name, needle); ok {
+			if s, ok := needleQuery.ScorePinyin(name); ok {
 				cands = append(cands, cand{path: joinWinPath(parent, name), score: s})
 			}
 		}
@@ -532,6 +549,9 @@ func completeDirectoryPath(rawTrimmed, winPath string, existsFn func(string) boo
 			return cmp.Compare(strings.ToLower(a.path), strings.ToLower(b.path))
 		})
 		for _, c := range cands {
+			if limit > 0 && len(out) >= limit {
+				break
+			}
 			add(c.path, "open", 1900+c.score)
 		}
 	}

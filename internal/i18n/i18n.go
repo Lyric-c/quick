@@ -74,30 +74,29 @@ type Strings struct {
 	ServiceSubtitleFmt string
 	UWPSubtitle        string
 
-	ActAdminLabel       string
-	ActAdminTip         string
-	ActFolderLabel      string
-	ActFolderTip        string
-	ActCopyLabel        string
-	ActCopyTip          string
-	ActStartLabel       string
-	ActStartTip         string
-	ActStopLabel        string
-	ActStopTip          string
-	ActResumeLabel      string
-	ActResumeTip        string
-	ActRestartLabel     string
-	ActRestartTip       string
-	ActServicesLab      string
-	ActServicesTip      string
-	ActRestartShortcut  string
-	ActServicesShortcut string
-	ActOpenDirLabel     string
-	ActOpenDirTip       string
-	ActOpenLabel        string
-	ActOpenTip          string
-	ActUseCmdLabel      string
-	ActUseCmdTip        string
+	ActAdminLabel    string
+	ActAdminTip      string
+	ActFolderLabel   string
+	ActFolderTip     string
+	ActCopyLabel     string
+	ActCopyTip       string
+	ActStartLabel    string
+	ActStartTip      string
+	ActStopLabel     string
+	ActStopTip       string
+	ActResumeLabel   string
+	ActResumeTip     string
+	ActRestartLabel  string
+	ActRestartTip    string
+	ActServicesLab   string
+	ActServicesTip   string
+	ActOpenDirLabel  string
+	ActOpenDirTip    string
+	ActOpenConfigTip string
+	ActOpenLabel     string
+	ActOpenTip       string
+	ActUseCmdLabel   string
+	ActUseCmdTip     string
 
 	FooterToggleFmt   string
 	FooterTrayMenu    string
@@ -111,6 +110,7 @@ type Strings struct {
 	NotifySvcSuccessFmt  string
 	NotifySvcFailFmt     string
 	NotifySvcElevatedFmt string
+	NotifyActionFailFmt  string
 
 	CmdFileName    string
 	CmdFileDesc    string
@@ -121,18 +121,19 @@ type Strings struct {
 	CmdHelpName    string
 	CmdHelpDesc    string
 
-	HelpProgTitle       string
-	HelpProgSub         string
-	HelpFileTitleFmt    string
-	HelpFileSub         string
-	HelpFolderTitleFmt  string
-	HelpFolderSub       string
-	HelpServiceTitleFmt string
-	HelpServiceSub      string
-	HelpConfigTitle     string
-	HelpConfigSub       string
-	HelpBadgeCmd        string
-	HelpBadgeCfg        string
+	HelpProgTitle         string
+	HelpProgTitleNoPrefix string
+	HelpProgSub           string
+	HelpFileTitleFmt      string
+	HelpFileSub           string
+	HelpFolderTitleFmt    string
+	HelpFolderSub         string
+	HelpServiceTitleFmt   string
+	HelpServiceSub        string
+	HelpConfigTitle       string
+	HelpConfigSubFmt      string
+	HelpBadgeCmd          string
+	HelpBadgeCfg          string
 
 	TrayOpen             string
 	TrayRefresh          string
@@ -204,30 +205,29 @@ var zhStrings = Strings{
 	ServiceSubtitleFmt: "%s  •  启动类型: %s",
 	UWPSubtitle:        "Microsoft Store / Windows 应用",
 
-	ActAdminLabel:       "管理员",
-	ActAdminTip:         "以管理员身份运行 (Ctrl+Shift+Enter)",
-	ActFolderLabel:      "目录",
-	ActFolderTip:        "打开所在文件夹 (Ctrl+Shift+E)",
-	ActCopyLabel:        "复制",
-	ActCopyTip:          "复制完整路径 (Ctrl+C)",
-	ActStartLabel:       "启动",
-	ActStartTip:         "启动服务 (Enter)",
-	ActStopLabel:        "停止",
-	ActStopTip:          "停止服务 (Enter)",
-	ActResumeLabel:      "恢复",
-	ActResumeTip:        "恢复服务 (Enter)",
-	ActRestartLabel:     "重启",
-	ActRestartTip:       "重启服务 (Ctrl+R)",
-	ActServicesLab:      "服务管理",
-	ActServicesTip:      "打开 Windows 服务 (services.msc) (Ctrl+Shift+S)",
-	ActRestartShortcut:  "Ctrl+R",
-	ActServicesShortcut: "Ctrl+Shift+S",
-	ActOpenDirLabel:     "打开",
-	ActOpenDirTip:       "新建资源管理器窗口打开 (Enter)",
-	ActOpenLabel:        "打开",
-	ActOpenTip:          "打开 (Enter)",
-	ActUseCmdLabel:      "使用",
-	ActUseCmdTip:        "填入该命令前缀 (Enter)",
+	ActAdminLabel:    "管理员",
+	ActAdminTip:      "以管理员身份运行 (Ctrl+Shift+Enter)",
+	ActFolderLabel:   "目录",
+	ActFolderTip:     "打开所在文件夹 (Ctrl+Shift+E)",
+	ActCopyLabel:     "复制",
+	ActCopyTip:       "复制完整路径 (Ctrl+C)",
+	ActStartLabel:    "启动",
+	ActStartTip:      "启动服务 (Enter)",
+	ActStopLabel:     "停止",
+	ActStopTip:       "停止服务 (Enter)",
+	ActResumeLabel:   "恢复",
+	ActResumeTip:     "恢复服务 (Enter)",
+	ActRestartLabel:  "重启",
+	ActRestartTip:    "重启服务 (Ctrl+R)",
+	ActServicesLab:   "服务管理",
+	ActServicesTip:   "打开 Windows 服务 (services.msc) (Ctrl+Shift+S)",
+	ActOpenDirLabel:  "打开",
+	ActOpenDirTip:    "新建资源管理器窗口打开 (Enter)",
+	ActOpenConfigTip: "打开配置文件 quick.json (Enter)",
+	ActOpenLabel:     "打开",
+	ActOpenTip:       "打开 (Enter)",
+	ActUseCmdLabel:   "使用",
+	ActUseCmdTip:     "填入该命令前缀 (Enter)",
 
 	FooterToggleFmt:   "%s 显示/隐藏",
 	FooterTrayMenu:    "托盘菜单",
@@ -241,6 +241,7 @@ var zhStrings = Strings{
 	NotifySvcSuccessFmt:  "%s成功，当前状态：%s",
 	NotifySvcFailFmt:     "%s失败：%s",
 	NotifySvcElevatedFmt: "%s已以管理员身份发起，正在执行…",
+	NotifyActionFailFmt:  "操作失败：%s",
 
 	CmdFileName:    "文件搜索 (Everything)",
 	CmdFileDesc:    "按空格激活后输入关键词搜索全盘文件",
@@ -251,18 +252,19 @@ var zhStrings = Strings{
 	CmdHelpName:    "使用帮助",
 	CmdHelpDesc:    "查看所有命令说明、快捷键与配置文件路径",
 
-	HelpProgTitle:       "搜索程序（直接输入关键词或使用 %s）",
-	HelpProgSub:         "扫描已安装应用、开始菜单/桌面快捷方式、App Paths 与 PATH",
-	HelpFileTitleFmt:    "文件搜索：%s + 空格 + 关键词",
-	HelpFileSub:         "通过 Everything IPC 搜索全盘文件并显示系统类型图标；支持 Enter 打开 / Ctrl+Shift+Enter 管理员 / Ctrl+Shift+E 目录",
-	HelpFolderTitleFmt:  "目录跳转：%s + 空格 + 路径或关键词",
-	HelpFolderSub:       "支持 /c/xxx 与 C:\\xxx 路径补全、按 / 自动钻取子目录、fzf 历史匹配（最多100条，正常退出保存）",
-	HelpServiceTitleFmt: "Windows 服务：%s + 空格 + 过滤条件",
-	HelpServiceSub:      "支持 status:running|stopped|paused 与 startup:auto|manual|disabled；Enter 启停、Ctrl+R 重启、Ctrl+Shift+S 服务管理、Ctrl+Shift+Enter UAC 提权",
-	HelpConfigTitle:     "快捷键、配置文件与日志（同目录便携模式）",
-	HelpConfigSub:       "全局热键 Alt+Space（冲突回退 Alt+Shift+Space）；quick.json 可自定义命令前缀与语言，回车打开配置文件",
-	HelpBadgeCmd:        "命令",
-	HelpBadgeCfg:        "配置",
+	HelpProgTitle:         "搜索程序（直接输入关键词或使用 %s）",
+	HelpProgTitleNoPrefix: "搜索程序（直接输入关键词）",
+	HelpProgSub:           "扫描已安装应用、开始菜单/桌面快捷方式、App Paths 与 PATH",
+	HelpFileTitleFmt:      "文件搜索：%s + 空格 + 关键词",
+	HelpFileSub:           "通过 Everything IPC 搜索全盘文件并显示系统类型图标；支持 Enter 打开 / Ctrl+Shift+Enter 管理员 / Ctrl+Shift+E 目录",
+	HelpFolderTitleFmt:    "目录跳转：%s + 空格 + 路径或关键词",
+	HelpFolderSub:         "支持 /c/xxx 与 C:\\xxx 路径补全、按 / 自动钻取子目录、fzf 历史匹配（最多100条，正常退出保存）",
+	HelpServiceTitleFmt:   "Windows 服务：%s + 空格 + 过滤条件",
+	HelpServiceSub:        "支持 status:running|stopped|paused 与 startup:auto|manual|disabled；Enter 启停、Ctrl+R 重启、Ctrl+Shift+S 服务管理、Ctrl+Shift+Enter UAC 提权",
+	HelpConfigTitle:       "快捷键、配置文件与日志（同目录便携模式）",
+	HelpConfigSubFmt:      "全局热键 %s；quick.json 可自定义命令前缀与语言，回车打开配置文件",
+	HelpBadgeCmd:          "命令",
+	HelpBadgeCfg:          "配置",
 
 	TrayOpen:             "打开 Quick",
 	TrayRefresh:          "刷新程序与服务",
@@ -334,30 +336,29 @@ var enStrings = Strings{
 	ServiceSubtitleFmt: "%s  •  Startup: %s",
 	UWPSubtitle:        "Microsoft Store / Windows App",
 
-	ActAdminLabel:       "Admin",
-	ActAdminTip:         "Run as administrator (Ctrl+Shift+Enter)",
-	ActFolderLabel:      "Folder",
-	ActFolderTip:        "Open containing folder (Ctrl+Shift+E)",
-	ActCopyLabel:        "Copy",
-	ActCopyTip:          "Copy path (Ctrl+C)",
-	ActStartLabel:       "Start",
-	ActStartTip:         "Start service (Enter)",
-	ActStopLabel:        "Stop",
-	ActStopTip:          "Stop service (Enter)",
-	ActResumeLabel:      "Resume",
-	ActResumeTip:        "Resume service (Enter)",
-	ActRestartLabel:     "Restart",
-	ActRestartTip:       "Restart service (Ctrl+R)",
-	ActServicesLab:      "Services",
-	ActServicesTip:      "Open Windows Services (services.msc) (Ctrl+Shift+S)",
-	ActRestartShortcut:  "Ctrl+R",
-	ActServicesShortcut: "Ctrl+Shift+S",
-	ActOpenDirLabel:     "Open",
-	ActOpenDirTip:       "Open in new Explorer window (Enter)",
-	ActOpenLabel:        "Open",
-	ActOpenTip:          "Open (Enter)",
-	ActUseCmdLabel:      "Use",
-	ActUseCmdTip:        "Fill this command prefix (Enter)",
+	ActAdminLabel:    "Admin",
+	ActAdminTip:      "Run as administrator (Ctrl+Shift+Enter)",
+	ActFolderLabel:   "Folder",
+	ActFolderTip:     "Open containing folder (Ctrl+Shift+E)",
+	ActCopyLabel:     "Copy",
+	ActCopyTip:       "Copy path (Ctrl+C)",
+	ActStartLabel:    "Start",
+	ActStartTip:      "Start service (Enter)",
+	ActStopLabel:     "Stop",
+	ActStopTip:       "Stop service (Enter)",
+	ActResumeLabel:   "Resume",
+	ActResumeTip:     "Resume service (Enter)",
+	ActRestartLabel:  "Restart",
+	ActRestartTip:    "Restart service (Ctrl+R)",
+	ActServicesLab:   "Services",
+	ActServicesTip:   "Open Windows Services (services.msc) (Ctrl+Shift+S)",
+	ActOpenDirLabel:  "Open",
+	ActOpenDirTip:    "Open in new Explorer window (Enter)",
+	ActOpenConfigTip: "Open config file quick.json (Enter)",
+	ActOpenLabel:     "Open",
+	ActOpenTip:       "Open (Enter)",
+	ActUseCmdLabel:   "Use",
+	ActUseCmdTip:     "Fill this command prefix (Enter)",
 
 	FooterToggleFmt:   "%s Toggle",
 	FooterTrayMenu:    "Tray Menu",
@@ -371,6 +372,7 @@ var enStrings = Strings{
 	NotifySvcSuccessFmt:  "%s succeeded, current state: %s",
 	NotifySvcFailFmt:     "%s failed: %s",
 	NotifySvcElevatedFmt: "%s started elevated, in progress…",
+	NotifyActionFailFmt:  "Action failed: %s",
 
 	CmdFileName:    "File Search (Everything)",
 	CmdFileDesc:    "Press Space then type keywords to search files via Everything",
@@ -381,18 +383,19 @@ var enStrings = Strings{
 	CmdHelpName:    "Help",
 	CmdHelpDesc:    "View all commands, keyboard shortcuts, and config path",
 
-	HelpProgTitle:       "Program Search (type query or %s)",
-	HelpProgSub:         "Searches installed apps, Start Menu/Desktop shortcuts, App Paths, and PATH",
-	HelpFileTitleFmt:    "File Search: %s + Space + keywords",
-	HelpFileSub:         "Searches files via Everything IPC with Windows type icons; Enter open, Ctrl+Shift+Enter admin, Ctrl+Shift+E folder",
-	HelpFolderTitleFmt:  "Folder Opener: %s + Space + path or keywords",
-	HelpFolderSub:       "Supports /c/xxx & C:\\xxx completion, press / to drill down, fzf history (max 100, saved on clean exit)",
-	HelpServiceTitleFmt: "Windows Services: %s + Space + filter",
-	HelpServiceSub:      "Supports status:running|stopped|paused and startup:auto|manual|disabled; Enter toggle, Ctrl+R restart, Ctrl+Shift+S services, Ctrl+Shift+Enter UAC",
-	HelpConfigTitle:     "Hotkeys, Config & Logs (portable executable directory)",
-	HelpConfigSub:       "Global hotkey Alt+Space (fallback Alt+Shift+Space); customize prefixes & language in quick.json",
-	HelpBadgeCmd:        "Cmd",
-	HelpBadgeCfg:        "Config",
+	HelpProgTitle:         "Program Search (type query or %s)",
+	HelpProgTitleNoPrefix: "Program Search (type a query)",
+	HelpProgSub:           "Searches installed apps, Start Menu/Desktop shortcuts, App Paths, and PATH",
+	HelpFileTitleFmt:      "File Search: %s + Space + keywords",
+	HelpFileSub:           "Searches files via Everything IPC with Windows type icons; Enter open, Ctrl+Shift+Enter admin, Ctrl+Shift+E folder",
+	HelpFolderTitleFmt:    "Folder Opener: %s + Space + path or keywords",
+	HelpFolderSub:         "Supports /c/xxx & C:\\xxx completion, press / to drill down, fzf history (max 100, saved on clean exit)",
+	HelpServiceTitleFmt:   "Windows Services: %s + Space + filter",
+	HelpServiceSub:        "Supports status:running|stopped|paused and startup:auto|manual|disabled; Enter toggle, Ctrl+R restart, Ctrl+Shift+S services, Ctrl+Shift+Enter UAC",
+	HelpConfigTitle:       "Hotkeys, Config & Logs (portable executable directory)",
+	HelpConfigSubFmt:      "Global hotkey %s; customize prefixes & language in quick.json",
+	HelpBadgeCmd:          "Cmd",
+	HelpBadgeCfg:          "Config",
 
 	TrayOpen:             "Open Quick",
 	TrayRefresh:          "Refresh Programs & Services",

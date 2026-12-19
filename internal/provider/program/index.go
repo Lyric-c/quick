@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"quick/internal/launcher"
@@ -45,6 +47,11 @@ type InstalledApp struct {
 	Path string
 }
 
+// mruSnapshot is an immutable launch-count view published for concurrent reads.
+type mruSnapshot struct {
+	counts map[string]int
+}
+
 // Index caches discovered programs and serves concurrent searches.
 type Index struct {
 	mu            sync.RWMutex
@@ -53,16 +60,24 @@ type Index struct {
 	lastRefreshed time.Time
 	fetchUWP      InstalledAppProvider
 	mru           map[string]int
+	mruSnap       atomic.Pointer[mruSnapshot]
 	mruDirty      bool
 	mruPath       string
 }
 
 // NewIndex creates a program index. fetchUWP may be nil in non-GUI unit tests.
 func NewIndex(fetchUWP InstalledAppProvider) *Index {
-	return &Index{
+	idx := &Index{
 		fetchUWP: fetchUWP,
 		mru:      make(map[string]int),
 	}
+	idx.publishMRU()
+	return idx
+}
+
+// publishMRU publishes a read-only copy of idx.mru; callers must hold idx.mu.
+func (idx *Index) publishMRU() {
+	idx.mruSnap.Store(&mruSnapshot{counts: maps.Clone(idx.mru)})
 }
 
 // LoadMRU loads launch frequency weights from path (missing files are ignored).
@@ -93,6 +108,7 @@ func (idx *Index) LoadMRU(path string) error {
 		}
 	}
 	idx.mruDirty = false
+	idx.publishMRU()
 	idx.mu.Unlock()
 	return nil
 }
@@ -109,6 +125,7 @@ func (idx *Index) RecordLaunch(path string) {
 	}
 	idx.mru[key]++
 	idx.mruDirty = true
+	idx.publishMRU()
 	idx.mu.Unlock()
 }
 
@@ -131,12 +148,24 @@ func (idx *Index) SaveMRU() error {
 		return err
 	}
 	data = append(data, '\n')
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	if err := writeFileAtomic(path, data); err != nil {
 		return err
 	}
 	idx.mu.Lock()
 	idx.mruDirty = false
 	idx.mu.Unlock()
+	return nil
+}
+
+func writeFileAtomic(path string, data []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
 	return nil
 }
 
@@ -203,13 +232,14 @@ func (idx *Index) Search(query string, limit int) []launcher.Result {
 	if q == "" {
 		return nil
 	}
+	prepared := search.Prepare(q)
 
+	var mru map[string]int
+	if snap := idx.mruSnap.Load(); snap != nil {
+		mru = snap.counts
+	}
 	idx.mu.RLock()
 	items := idx.entries
-	mru := make(map[string]int, len(idx.mru))
-	for k, v := range idx.mru {
-		mru[k] = v
-	}
 	idx.mu.RUnlock()
 
 	type scored struct {
@@ -217,9 +247,9 @@ func (idx *Index) Search(query string, limit int) []launcher.Result {
 		score int
 	}
 
-	var matches []scored
+	matches := make([]scored, 0, min(len(items), 64))
 	for _, e := range items {
-		s, ok := scoreEntry(e, q)
+		s, ok := scoreEntry(e, prepared)
 		if !ok {
 			continue
 		}
@@ -265,19 +295,19 @@ func (idx *Index) Search(query string, limit int) []launcher.Result {
 	return results
 }
 
-func scoreEntry(e Entry, query string) (int, bool) {
+func scoreEntry(e Entry, query search.PreparedQuery) (int, bool) {
 	base := strings.TrimSuffix(e.Name, e.Ext)
-	if s, ok := search.ScorePinyin(base, query); ok {
+	if s, ok := query.ScorePinyin(base); ok {
 		return s + sourceBonus(e.Source) + extBonus(e.Ext), true
 	}
-	if s, ok := search.ScorePinyin(e.Name, query); ok {
+	if s, ok := query.ScorePinyin(e.Name); ok {
 		return s - 10 + sourceBonus(e.Source) + extBonus(e.Ext), true
 	}
 	// Allow matching executable filename in full path for Start Menu shortcuts or App Paths.
 	if !e.IsUWP {
 		fileBase := baseNameWithoutExt(e.Path)
 		if fileBase != "" && !strings.EqualFold(fileBase, base) {
-			if s, ok := search.ScorePinyin(fileBase, query); ok {
+			if s, ok := query.ScorePinyin(fileBase); ok {
 				return s - 30 + sourceBonus(e.Source), true
 			}
 		}

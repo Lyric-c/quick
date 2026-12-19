@@ -58,20 +58,23 @@ type App struct {
 	services *service.Index
 	folders  *folder.History
 
-	query           string
-	prevQuery       string
-	pendingCaretEnd bool
-	parsed          launcher.ParsedQuery
-	results         []launcher.Result
-	chosen          int
-	list            mui.ListState
-	input           mui.Handle
-	hasTextSel      bool
-	icons           *iconCache
-	statusMsg       string
-	lastHeight      int
-	shownAt         time.Time
-	quitting        bool
+	query                 string
+	prevQuery             string
+	pendingCaretEnd       bool
+	parsed                launcher.ParsedQuery
+	results               []launcher.Result
+	chosen                int
+	list                  mui.ListState
+	input                 mui.Handle
+	hasTextSel            bool
+	icons                 *iconCache
+	statusMsg             string
+	lastServiceName       string
+	serviceRefreshPending bool
+	iconPx                int
+	lastHeight            int
+	shownAt               time.Time
+	quitting              bool
 
 	fileCancel           context.CancelFunc
 	fileTimer            *time.Timer
@@ -239,6 +242,7 @@ func (a *App) SetQuitting(v bool) {
 // Show displays the launcher centered horizontally near the upper fourth of the active monitor.
 func (a *App) Show() {
 	a.shownAt = time.Now()
+	a.iconPx = computeDisplayIconPx()
 	a.query = ""
 	a.prevQuery = ""
 	a.pendingCaretEnd = false
@@ -301,7 +305,7 @@ func (a *App) refreshPrograms() {
 		}
 		a.panel.Update(func() {
 			if a.parsed.Mode == launcher.ModeProgram {
-				a.filter()
+				a.refilterPreserveSelection()
 			}
 		})
 	})
@@ -311,16 +315,24 @@ func (a *App) refreshServices(force bool) {
 	if !force && !a.services.NeedsRefresh(serviceRefreshTTL) {
 		return
 	}
+	if force && a.services.Loading() {
+		a.serviceRefreshPending = true
+		return
+	}
 	a.services.RefreshAsync(func(err error) {
 		if a.panel == nil {
 			return
 		}
 		a.panel.Update(func() {
-			if err != nil && a.parsed.Mode == launcher.ModeService {
-				a.statusMsg = fmt.Sprintf(a.tr().ServiceQueryErrorFmt, err.Error())
-			}
 			if a.parsed.Mode == launcher.ModeService {
-				a.filter()
+				a.refilterPreserveSelection()
+				if err != nil {
+					a.statusMsg = fmt.Sprintf(a.tr().ServiceQueryErrorFmt, err.Error())
+				}
+			}
+			if a.serviceRefreshPending {
+				a.serviceRefreshPending = false
+				a.refreshServices(true)
 			}
 		})
 	})
@@ -362,13 +374,49 @@ func (a *App) filter() {
 	case launcher.ModeFolder:
 		a.results = a.folders.Search(a.parsed.Term, nil, maxResults)
 	case launcher.ModeFile:
+		if prevMode != launcher.ModeFile {
+			a.results = nil
+		}
 		a.searchEverything(a.parsed.Term)
 	case launcher.ModeHelp:
 		a.results = a.helpResults(a.parsed.Term)
 	}
 
-	a.choose(0)
+	if !(a.parsed.Mode == launcher.ModeService && a.parsed.Term == "" && a.selectRememberedService()) {
+		a.choose(0)
+	}
 	a.syncWindowHeight()
+}
+
+func (a *App) selectRememberedService() bool {
+	if a.lastServiceName == "" {
+		return false
+	}
+	for i, r := range a.results {
+		if r.Kind == launcher.KindService && strings.EqualFold(r.ServiceName, a.lastServiceName) {
+			a.choose(i)
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) refilterPreserveSelection() {
+	prevID := ""
+	prevMode := a.parsed.Mode
+	if a.chosen >= 0 && a.chosen < len(a.results) {
+		prevID = a.results[a.chosen].ID
+	}
+	a.filter()
+	if prevID == "" || a.parsed.Mode != prevMode {
+		return
+	}
+	for i := range a.results {
+		if a.results[i].ID == prevID {
+			a.choose(i)
+			return
+		}
+	}
 }
 
 func (a *App) searchEverything(term string) {

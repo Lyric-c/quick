@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"quick/internal/launcher"
 	"quick/internal/search"
@@ -172,6 +173,7 @@ func normalizeStartupFilter(v string) string {
 // FilterServices matches services against PowerToys Run "!" filters and keyword ranking.
 func FilterServices(items []Info, term string, limit int) []launcher.Result {
 	f := ParseFilter(term)
+	keywordQuery := search.Prepare(f.Keyword)
 
 	type scored struct {
 		info  Info
@@ -189,8 +191,8 @@ func FilterServices(items []Info, term string, limit int) []launcher.Result {
 
 		score := 0
 		if f.Keyword != "" {
-			sName, okName := search.ScoreText(svc.Name, f.Keyword)
-			sDisp, okDisp := search.ScoreText(svc.DisplayName, f.Keyword)
+			sName, okName := keywordQuery.Score(svc.Name)
+			sDisp, okDisp := keywordQuery.Score(svc.DisplayName)
 			if !okName && !okDisp {
 				continue
 			}
@@ -257,7 +259,9 @@ func titleCase(s string) string {
 	if s == "" {
 		return "Unknown"
 	}
-	return strings.ToUpper(s[:1]) + s[1:]
+	r := []rune(s)
+	r[0] = unicode.ToUpper(r[0])
+	return string(r)
 }
 
 func serviceActions(state string) []launcher.ActionButton {

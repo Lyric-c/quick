@@ -2,6 +2,7 @@ package search
 
 import (
 	"strings"
+	"sync"
 	"unicode"
 )
 
@@ -15,44 +16,86 @@ const (
 	penaltyGapExt    = 2
 )
 
-// ScoreText computes an fzf-style relevance score for query against candidate.
-// Space-separated terms must all match. Higher score indicates a better match.
-func ScoreText(candidate, query string) (int, bool) {
-	orig := strings.TrimSpace(candidate)
+// PreparedQuery holds a query pre-parsed for scoring many candidates.
+// Scores are identical to ScoreText, but the query is normalized once.
+type PreparedQuery struct {
+	terms [][]rune
+	multi bool
+}
+
+// Prepare parses and lowercases query text for repeated Score/ScorePinyin calls.
+func Prepare(query string) PreparedQuery {
 	q := strings.TrimSpace(query)
 	if q == "" {
+		return PreparedQuery{}
+	}
+	fields := strings.Fields(q)
+	if len(fields) <= 1 {
+		return PreparedQuery{terms: [][]rune{[]rune(strings.ToLower(q))}}
+	}
+	terms := make([][]rune, len(fields))
+	for i, term := range fields {
+		terms[i] = []rune(strings.ToLower(term))
+	}
+	return PreparedQuery{terms: terms, multi: true}
+}
+
+// Empty reports whether the query has no search text.
+func (q PreparedQuery) Empty() bool { return len(q.terms) == 0 }
+
+// Score computes an fzf-style relevance score for query against candidate.
+// Space-separated terms must all match. Higher score indicates a better match.
+func (q PreparedQuery) Score(candidate string) (int, bool) {
+	if q.Empty() {
 		return 0, true
 	}
+	orig := strings.TrimSpace(candidate)
 	if orig == "" {
 		return 0, false
 	}
-
-	terms := strings.Fields(q)
-	if len(terms) <= 1 {
-		return scoreFzfTerm(orig, q)
+	if !q.multi {
+		return scoreFzfTerm(orig, q.terms[0])
 	}
-
 	total := 0
-	for _, term := range terms {
+	for _, term := range q.terms {
 		s, ok := scoreFzfTerm(orig, term)
 		if !ok {
 			return 0, false
 		}
 		total += s
 	}
-	return total / len(terms), true
+	return total / len(q.terms), true
 }
 
-func scoreFzfTerm(orig, term string) (int, bool) {
-	origRunes := []rune(orig)
-	candRunes := make([]rune, len(origRunes))
-	for i, r := range origRunes {
-		candRunes[i] = unicode.ToLower(r)
-	}
-	qRunes := []rune(strings.ToLower(term))
+// ScoreText computes an fzf-style relevance score for query against candidate.
+// Space-separated terms must all match. Higher score indicates a better match.
+func ScoreText(candidate, query string) (int, bool) {
+	return Prepare(query).Score(candidate)
+}
 
+type scoreScratch struct {
+	origRunes []rune
+	candRunes []rune
+	bonus     []int
+	prev      []int
+	curr      []int
+}
+
+var scoreScratchPool = sync.Pool{
+	New: func() any { return &scoreScratch{} },
+}
+
+func scoreFzfTerm(orig string, qRunes []rune) (int, bool) {
+	sc := scoreScratchPool.Get().(*scoreScratch)
+	defer scoreScratchPool.Put(sc)
+
+	origRunes := sc.origRunes[:0]
+	for _, r := range orig {
+		origRunes = append(origRunes, r)
+	}
+	sc.origRunes = origRunes
+	n := len(origRunes)
 	m := len(qRunes)
-	n := len(candRunes)
 	if m == 0 {
 		return 0, true
 	}
@@ -60,48 +103,55 @@ func scoreFzfTerm(orig, term string) (int, bool) {
 		return 0, false
 	}
 
+	candRunes := sc.candRunes[:0]
+	for _, r := range origRunes {
+		candRunes = append(candRunes, unicode.ToLower(r))
+	}
+	sc.candRunes = candRunes
+
 	// Fast subsequence pre-check before DP.
 	if !isSubsequence(candRunes, qRunes) {
 		return 0, false
 	}
 
 	// Exact & prefix fast bonuses on top of DP so exact/prefix always win ties.
-	candLower := string(candRunes)
-	termLower := string(qRunes)
 	extra := 0
-	if candLower == termLower {
+	if n == m && runesEqual(candRunes, qRunes) {
 		extra = 500
-	} else if strings.HasPrefix(candLower, termLower) {
+	} else if n > m && runesEqual(candRunes[:m], qRunes) {
 		extra = 250 - min(n-m, 80)
 	}
 
+	// Cap DP length on extremely long strings to keep O(m*n) bounded.
+	nDP := n
+	if nDP > 512 {
+		nDP = 512
+	}
+
 	// Compute position bonuses for candidate runes.
-	bonus := make([]int, n)
-	for i := 0; i < n; i++ {
-		if i == 0 {
+	bonus := ensureInts(&sc.bonus, nDP)
+	for i := 0; i < nDP; i++ {
+		switch {
+		case i == 0:
 			bonus[i] = bonusFirstChar
-		} else if isBoundaryRune(origRunes[i-1], origRunes[i]) {
+		case isBoundaryRune(origRunes[i-1], origRunes[i]):
 			if isSepRune(origRunes[i-1]) {
 				bonus[i] = bonusBoundary
 			} else {
 				bonus[i] = bonusCamel
 			}
+		default:
+			bonus[i] = 0
 		}
-	}
-
-	// Cap DP length on extremely long strings to keep O(m*n) bounded.
-	if n > 512 {
-		n = 512
-		candRunes = candRunes[:n]
 	}
 
 	const negInf = -1 << 29
 	// dp[j] = best score matching qRunes[0..i] ending at candRunes[j]
 	// bestPrev[j] = max_{k <= j} dp_prev[k]
-	prev := make([]int, n)
-	curr := make([]int, n)
+	prev := ensureInts(&sc.prev, nDP)
+	curr := ensureInts(&sc.curr, nDP)
 
-	for j := 0; j < n; j++ {
+	for j := 0; j < nDP; j++ {
 		if candRunes[j] == qRunes[0] {
 			prev[j] = scoreMatch + bonus[j]
 		} else {
@@ -112,7 +162,7 @@ func scoreFzfTerm(orig, term string) (int, bool) {
 	for i := 1; i < m; i++ {
 		qr := qRunes[i]
 		bestGap := negInf
-		for j := 0; j < n; j++ {
+		for j := 0; j < nDP; j++ {
 			curr[j] = negInf
 			if j > 0 {
 				// Transition from best previous match with a gap ending before j.
@@ -147,7 +197,7 @@ func scoreFzfTerm(orig, term string) (int, bool) {
 	}
 
 	best := negInf
-	for j := 0; j < n; j++ {
+	for j := 0; j < nDP; j++ {
 		if prev[j] > best {
 			best = prev[j]
 		}
@@ -157,6 +207,27 @@ func scoreFzfTerm(orig, term string) (int, bool) {
 	}
 	// Keep score positive while preserving relative ranking.
 	return max(1, best+extra), true
+}
+
+func ensureInts(buf *[]int, n int) []int {
+	if cap(*buf) < n {
+		*buf = make([]int, n)
+	} else {
+		*buf = (*buf)[:n]
+	}
+	return *buf
+}
+
+func runesEqual(a, b []rune) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func isSubsequence(cand, q []rune) bool {

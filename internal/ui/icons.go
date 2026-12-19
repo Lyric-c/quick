@@ -79,15 +79,22 @@ func (c *iconCache) put(key string, bmp *mui.Bitmap) {
 	}
 }
 
-func (a *App) displayIconPx() int {
-	if a.panel == nil {
-		return iconSize
-	}
+func computeDisplayIconPx() int {
 	scale := 1.0
 	for _, d := range mygo.Screen.Displays() {
 		scale = max(scale, d.ScaleFactor)
 	}
 	return int(iconSize * scale)
+}
+
+func (a *App) displayIconPx() int {
+	if a.panel == nil {
+		return iconSize
+	}
+	if a.iconPx <= 0 {
+		a.iconPx = computeDisplayIconPx()
+	}
+	return a.iconPx
 }
 
 func (a *App) loadIconAsync(cacheKey string, fetch func() ([]byte, error), fallback func() ([]byte, error)) *mui.Bitmap {
@@ -175,9 +182,9 @@ func (a *App) fileResultIcon(res launcher.Result) *mui.Bitmap {
 		)
 	case "":
 		return a.loadIconAsync(
-			"ext:<none>",
+			"file:"+res.Path,
 			func() ([]byte, error) { return winapi.ExtractShellIconPNG(res.Path, false) },
-			nil,
+			func() ([]byte, error) { return mygo.Shell.FileIcon(res.Path, px) },
 		)
 	default:
 		return a.loadIconAsync(

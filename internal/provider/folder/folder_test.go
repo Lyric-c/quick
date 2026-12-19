@@ -93,6 +93,36 @@ func TestLiveDirectoryCompletion(t *testing.T) {
 	}
 }
 
+func TestDirectoryCompletionRespectsLimit(t *testing.T) {
+	subdirs := make([]string, 0, 500)
+	for i := 0; i < 500; i++ {
+		subdirs = append(subdirs, fmt.Sprintf("dir-%03d", i))
+	}
+	ops := &DirOps{
+		Exists: func(p string) bool { return p == `F:\` },
+		Subdirs: func(p string) []string {
+			if p == `F:\` {
+				return subdirs
+			}
+			return nil
+		},
+	}
+	h := NewHistory("")
+
+	rootRes := h.Search("/f/", ops, 10)
+	if len(rootRes) != 10 {
+		t.Fatalf("Search(/f/, limit=10) returned %d results, want 10", len(rootRes))
+	}
+	if rootRes[0].Path != `F:\` {
+		t.Errorf("first result = %q, want F:\\", rootRes[0].Path)
+	}
+
+	partialRes := h.Search("/f/dir", ops, 10)
+	if len(partialRes) != 10 {
+		t.Fatalf("Search(/f/dir, limit=10) returned %d results, want 10", len(partialRes))
+	}
+}
+
 func TestHistoryLRUAndFzfMatch(t *testing.T) {
 	histFile := filepath.Join(t.TempDir(), "folder-history.json")
 	h := NewHistory(histFile)

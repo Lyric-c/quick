@@ -49,6 +49,7 @@ func (a *App) updateTrayMenu() {
 				_ = config.EnsureFile()
 				if err := winapi.OpenProgram(cfgPath); err != nil {
 					applog.Warnf("open config %s: %v", cfgPath, err)
+					a.notifyFailure(tr.TrayOpenConfig, err)
 				}
 			},
 		},
@@ -62,6 +63,7 @@ func (a *App) updateTrayMenu() {
 				logPath := config.Path("quick.log")
 				if err := winapi.OpenProgram(logPath); err != nil {
 					applog.Warnf("open log %s: %v", logPath, err)
+					a.notifyFailure(tr.TrayOpenLog, err)
 				}
 			},
 		},
@@ -70,6 +72,7 @@ func (a *App) updateTrayMenu() {
 			Click: func(*mygo.MenuItem, *mygo.Window) {
 				if err := winapi.OpenNewExplorerWindow(config.ExeDir()); err != nil {
 					applog.Warnf("open app dir: %v", err)
+					a.notifyFailure(tr.TrayOpenAppDir, err)
 				}
 			},
 		},
@@ -126,7 +129,11 @@ func (a *App) ReloadConfig() {
 	}
 	a.updateTrayMenu()
 	a.filter()
-	a.statusMsg = a.tr().StatusConfigReloaded
+	if warnings := config.CheckPrefixConflicts(cfg.Prefixes); len(warnings) > 0 {
+		a.statusMsg = warnings[0]
+	} else {
+		a.statusMsg = a.tr().StatusConfigReloaded
+	}
 	applog.Infof("Quick: configuration reloaded (lang=%s, log_level=%s)", a.lang, a.logLevel)
 	if a.panel != nil {
 		a.panel.Update(func() {})

@@ -45,6 +45,7 @@ func (a *App) executeProgramAction(res launcher.Result, action launcher.ActionID
 		if res.IsUWP {
 			if err := mygo.Shell.LaunchApp(mygo.InstalledApp{Name: res.Title, Path: res.Path}); err != nil {
 				applog.Warnf("launch app %s: %v", res.Path, err)
+				a.notifyFailure(res.Title, err)
 				return
 			}
 			a.programs.RecordLaunch(res.Path)
@@ -52,6 +53,7 @@ func (a *App) executeProgramAction(res launcher.Result, action launcher.ActionID
 		}
 		if err := winapi.OpenProgram(res.Path); err != nil {
 			applog.Warnf("open %s: %v", res.Path, err)
+			a.notifyFailure(res.Title, err)
 			return
 		}
 		a.programs.RecordLaunch(res.Path)
@@ -62,6 +64,7 @@ func (a *App) executeProgramAction(res launcher.Result, action launcher.ActionID
 		a.hide()
 		if err := winapi.RunAsAdmin(res.Path, ""); err != nil {
 			applog.Warnf("runas %s: %v", res.Path, err)
+			a.notifyFailure(res.Title, err)
 			return
 		}
 		a.programs.RecordLaunch(res.Path)
@@ -72,6 +75,7 @@ func (a *App) executeProgramAction(res launcher.Result, action launcher.ActionID
 		a.hide()
 		if err := winapi.OpenContainingFolder(res.Path); err != nil {
 			applog.Warnf("open folder %s: %v", res.Path, err)
+			a.notifyFailure(res.Title, err)
 		}
 	case launcher.ActionCopyPath:
 		mygo.Clipboard.WriteText(res.Path)
@@ -85,6 +89,7 @@ func (a *App) executeFileAction(res launcher.Result, action launcher.ActionID) {
 		a.hide()
 		if err := winapi.OpenProgram(res.Path); err != nil {
 			applog.Warnf("open file %s: %v", res.Path, err)
+			a.notifyFailure(res.Title, err)
 		}
 	case launcher.ActionRunAsAdmin:
 		if res.IsDir {
@@ -93,11 +98,13 @@ func (a *App) executeFileAction(res launcher.Result, action launcher.ActionID) {
 		a.hide()
 		if err := winapi.RunAsAdmin(res.Path, ""); err != nil {
 			applog.Warnf("runas file %s: %v", res.Path, err)
+			a.notifyFailure(res.Title, err)
 		}
 	case launcher.ActionOpenFolder:
 		a.hide()
 		if err := winapi.OpenContainingFolder(res.Path); err != nil {
 			applog.Warnf("open containing folder %s: %v", res.Path, err)
+			a.notifyFailure(res.Title, err)
 		}
 	case launcher.ActionCopyPath:
 		mygo.Clipboard.WriteText(res.Path)
@@ -111,6 +118,7 @@ func (a *App) executeFolderAction(res launcher.Result, action launcher.ActionID)
 		a.hide()
 		if err := winapi.OpenNewExplorerWindow(res.Path); err != nil {
 			applog.Warnf("open folder %s: %v", res.Path, err)
+			a.notifyFailure(res.Title, err)
 			return
 		}
 		a.folders.Record(res.Path)
@@ -128,6 +136,7 @@ func (a *App) executeNoticeAction(res launcher.Result, action launcher.ActionID)
 		a.hide()
 		if err := winapi.OpenProgram(res.Path); err != nil {
 			applog.Warnf("launch everything %s: %v", res.Path, err)
+			a.notifyFailure(res.Title, err)
 		}
 	}
 }
@@ -139,11 +148,13 @@ func (a *App) executeHelpAction(res launcher.Result, action launcher.ActionID) {
 			a.hide()
 			if err := winapi.OpenProgram(res.Path); err != nil {
 				applog.Warnf("open config %s: %v", res.Path, err)
+				a.notifyFailure(res.Title, err)
 			}
 		case launcher.ActionOpenFolder:
 			a.hide()
 			if err := winapi.OpenContainingFolder(res.Path); err != nil {
 				applog.Warnf("open config folder %s: %v", res.Path, err)
+				a.notifyFailure(res.Title, err)
 			}
 		case launcher.ActionCopyPath:
 			mygo.Clipboard.WriteText(res.Path)
@@ -174,6 +185,7 @@ func (a *App) executeServiceAction(res launcher.Result, action launcher.ActionID
 		a.hide()
 		if err := winapi.OpenServicesMSC(); err != nil {
 			applog.Warnf("open services.msc: %v", err)
+			a.notifyFailure(res.Title, err)
 		}
 	case launcher.ActionPrimary:
 		a.runServiceControl(res, service.OpToggle, false)
@@ -190,16 +202,34 @@ func (a *App) runServiceControl(res launcher.Result, op service.Operation, force
 	if strings.TrimSpace(display) == "" {
 		display = name
 	}
+	panel := a.panel
 	a.hide()
 	go func() {
 		state, err := service.Control(name, op, forceAdmin)
 		if err != nil {
 			applog.Warnf("service %s %s: %v", op, name, err)
-		} else {
-			a.refreshServices(true)
 		}
-		a.notifyServiceResult(display, name, op, state, err)
+		finish := func() {
+			a.recordServiceOperation(name, state, err)
+			if err == nil {
+				a.refreshServices(true)
+			}
+			a.notifyServiceResult(display, name, op, state, err)
+		}
+		if panel != nil {
+			panel.Update(finish)
+		} else {
+			finish()
+		}
 	}()
+}
+
+// recordServiceOperation remembers only a service operation whose final state
+// was confirmed by SCM; failures and unobserved elevated operations do not count.
+func (a *App) recordServiceOperation(name, finalState string, err error) {
+	if err == nil && finalState != "" {
+		a.lastServiceName = name
+	}
 }
 
 // serviceResultNotify builds the toast title/body for a finished service
@@ -254,6 +284,23 @@ func (a *App) notifyServiceResult(display, name string, op service.Operation, fi
 	}
 }
 
+func (a *App) notifyFailure(title string, err error) {
+	if err == nil || !mygo.NotificationsSupported() {
+		return
+	}
+	if strings.TrimSpace(title) == "" {
+		title = "Quick"
+	}
+	n := mygo.NewNotification(mygo.NotificationOptions{
+		ID:    "fail:" + title,
+		Title: title,
+		Body:  fmt.Sprintf(a.tr().NotifyActionFailFmt, err.Error()),
+	})
+	if showErr := n.Show(); showErr != nil {
+		applog.Warnf("show failure notification: %v", showErr)
+	}
+}
+
 func localizedAction(tr i18n.Strings, res launcher.Result, act launcher.ActionButton) (label, tip string) {
 	switch act.ID {
 	case launcher.ActionRunAsAdmin:
@@ -284,7 +331,7 @@ func localizedAction(tr i18n.Strings, res launcher.Result, act launcher.ActionBu
 		}
 		if res.Kind == launcher.KindHelp {
 			if res.Badge == "config" {
-				return tr.ActOpenDirLabel, tr.ActFolderTip
+				return tr.ActOpenLabel, tr.ActOpenConfigTip
 			}
 			return tr.ActUseCmdLabel, tr.ActUseCmdTip
 		}
