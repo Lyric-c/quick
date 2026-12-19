@@ -13,7 +13,7 @@ import (
 
 const (
 	fileName       = "quick.json"
-	CurrentVersion = 3
+	CurrentVersion = 4
 )
 
 // Prefixes defines customizable command prefixes for each search mode.
@@ -25,6 +25,20 @@ type Prefixes struct {
 	Help    string `json:"help"`
 }
 
+// KeyRemap describes a single keyboard remap rule: From is a key or
+// modifier+key combo (e.g. "CapsLock", "Alt+H"), To is a single target key.
+type KeyRemap struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// Keyboard stores keyboard remapping settings.
+type Keyboard struct {
+	Enabled       bool       `json:"enabled"`
+	CoverElevated bool       `json:"cover_elevated"`
+	Remaps        []KeyRemap `json:"remaps"`
+}
+
 // Config stores user-configurable application settings next to the executable.
 type Config struct {
 	Version  int      `json:"version"`
@@ -32,6 +46,7 @@ type Config struct {
 	LogLevel string   `json:"log_level"`
 	Hotkeys  []string `json:"hotkeys"`
 	Prefixes Prefixes `json:"prefixes"`
+	Keyboard Keyboard `json:"keyboard"`
 }
 
 // DefaultPrefixes returns the built-in command prefixes (/f, /d, /s, ., /help).
@@ -50,7 +65,49 @@ func DefaultHotkeys() []string {
 	return []string{"Alt+Space", "Alt+Shift+Space"}
 }
 
-// Default returns the default configuration (Chinese UI, warn logging, default hotkeys, /f /d /s . /help prefixes).
+// DefaultKeyboardRemaps returns the default CapsLock and Alt+hjkl remaps.
+func DefaultKeyboardRemaps() []KeyRemap {
+	return []KeyRemap{
+		{From: "CapsLock", To: "Esc"},
+		{From: "Alt+H", To: "Left"},
+		{From: "Alt+J", To: "Down"},
+		{From: "Alt+K", To: "Up"},
+		{From: "Alt+L", To: "Right"},
+	}
+}
+
+// DefaultKeyboard returns the built-in keyboard remapping settings.
+func DefaultKeyboard() Keyboard {
+	return Keyboard{
+		Enabled:       true,
+		CoverElevated: false,
+		Remaps:        DefaultKeyboardRemaps(),
+	}
+}
+
+// NormalizeKeyboard trims rule fields and drops empty/duplicate entries.
+func NormalizeKeyboard(k Keyboard) Keyboard {
+	seen := make(map[string]struct{}, len(k.Remaps))
+	remaps := make([]KeyRemap, 0, len(k.Remaps))
+	for _, r := range k.Remaps {
+		from := strings.TrimSpace(r.From)
+		to := strings.TrimSpace(r.To)
+		if from == "" || to == "" {
+			continue
+		}
+		key := strings.ToLower(from + "\x00" + to)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		remaps = append(remaps, KeyRemap{From: from, To: to})
+	}
+	k.Remaps = remaps
+	return k
+}
+
+// Default returns the default configuration (Chinese UI, warn logging, default hotkeys,
+// /f /d /s . /help prefixes, and default CapsLock/Alt+hjkl keyboard remaps).
 func Default() Config {
 	return Config{
 		Version:  CurrentVersion,
@@ -58,6 +115,7 @@ func Default() Config {
 		LogLevel: applog.DefaultLevel,
 		Hotkeys:  DefaultHotkeys(),
 		Prefixes: DefaultPrefixes(),
+		Keyboard: DefaultKeyboard(),
 	}
 }
 
@@ -164,6 +222,12 @@ func Load() Config {
 	return cfg
 }
 
+// LoadFrom reads quick.json from an explicit path without creating or upgrading it.
+func LoadFrom(path string) Config {
+	cfg, _ := loadFile(path)
+	return cfg
+}
+
 // EnsureFile creates quick.json with defaults if missing, or backfills missing sections
 // (such as prefixes, hotkeys, or log_level) on an older config file.
 func EnsureFile() Config {
@@ -212,13 +276,22 @@ func loadFile(path string) (Config, bool) {
 	cfg.LogLevel = applog.NormalizeLevel(parsed.LogLevel)
 	cfg.Hotkeys = NormalizeHotkeys(parsed.Hotkeys)
 	cfg.Prefixes = NormalizePrefixes(parsed.Prefixes)
+	cfg.Keyboard = NormalizeKeyboard(parsed.Keyboard)
 
-	needsUpgrade := parsed.Version < CurrentVersion || !hasAllKeys(rawMap, "version", "language", "log_level", "hotkeys", "prefixes")
+	needsUpgrade := parsed.Version < CurrentVersion || !hasAllKeys(rawMap, "version", "language", "log_level", "hotkeys", "prefixes", "keyboard")
 	if !needsUpgrade {
 		var pfxMap map[string]json.RawMessage
 		if err := json.Unmarshal(rawMap["prefixes"], &pfxMap); err != nil {
 			needsUpgrade = true
 		} else if !hasAllKeys(pfxMap, "file", "folder", "service", "program", "help") {
+			needsUpgrade = true
+		}
+	}
+	if !needsUpgrade {
+		var kbMap map[string]json.RawMessage
+		if err := json.Unmarshal(rawMap["keyboard"], &kbMap); err != nil {
+			needsUpgrade = true
+		} else if !hasAllKeys(kbMap, "enabled", "cover_elevated", "remaps") {
 			needsUpgrade = true
 		}
 	}
@@ -247,6 +320,7 @@ func saveFile(path string, cfg Config) error {
 	cfg.LogLevel = applog.NormalizeLevel(cfg.LogLevel)
 	cfg.Hotkeys = NormalizeHotkeys(cfg.Hotkeys)
 	cfg.Prefixes = NormalizePrefixes(cfg.Prefixes)
+	cfg.Keyboard = NormalizeKeyboard(cfg.Keyboard)
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err

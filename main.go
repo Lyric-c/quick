@@ -9,6 +9,7 @@ import (
 	"quick/internal/applog"
 	"quick/internal/config"
 	"quick/internal/i18n"
+	"quick/internal/keymap"
 	"quick/internal/provider/service"
 	app "quick/internal/ui"
 )
@@ -36,6 +37,31 @@ func main() {
 	if len(os.Args) >= 4 && os.Args[1] == "--svc-action" {
 		if err := service.RunElevatedAction(os.Args[3], service.Operation(os.Args[2])); err != nil {
 			applog.Errorf("elevated service action failed: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	// Background keyboard remapping engine (spawned by Quick or the elevated logon task).
+	if len(os.Args) >= 2 && os.Args[1] == "--keymap-engine" {
+		taskMode := false
+		for _, arg := range os.Args[2:] {
+			if arg == "--cover-elevated" {
+				taskMode = true
+				break
+			}
+		}
+		if err := keymap.RunEngine(config.Path("quick.json"), taskMode); err != nil {
+			applog.Errorf("keymap engine failed: %v", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	// Elevated helper mode for installing/removing the keymap scheduled task.
+	if len(os.Args) >= 3 && os.Args[1] == "--keymap-task" {
+		if err := keymap.RunTaskCommand(os.Args[2]); err != nil {
+			applog.Errorf("keymap task command %q failed: %v", os.Args[2], err)
 			os.Exit(1)
 		}
 		return

@@ -13,6 +13,7 @@ import (
 	"quick/internal/applog"
 	"quick/internal/config"
 	"quick/internal/i18n"
+	"quick/internal/keymap"
 	"quick/internal/launcher"
 	"quick/internal/provider/everything"
 	"quick/internal/provider/folder"
@@ -53,6 +54,7 @@ type App struct {
 	lang     i18n.Lang
 	logLevel string
 	prefixes launcher.Prefixes
+	keyboard config.Keyboard
 
 	programs *program.Index
 	services *service.Index
@@ -75,6 +77,10 @@ type App struct {
 	lastHeight            int
 	shownAt               time.Time
 	quitting              bool
+
+	localKeymap          *keymap.LocalEngine
+	keymapSyncScheduled  bool
+	keymapElevatePending bool
 
 	fileCancel           context.CancelFunc
 	fileTimer            *time.Timer
@@ -109,6 +115,7 @@ func NewApp(cfg config.Config) *App {
 		logLevel: applog.NormalizeLevel(cfg.LogLevel),
 		hotkeys:  config.NormalizeHotkeys(cfg.Hotkeys),
 		prefixes: toLauncherPrefixes(cfg.Prefixes),
+		keyboard: config.NormalizeKeyboard(cfg.Keyboard),
 		programs: progs,
 		services: service.NewIndex(),
 		folders:  hist,
@@ -140,21 +147,7 @@ func (a *App) tr() i18n.Strings {
 // refreshes the tray menu, and triggers a view redraw.
 func (a *App) SetLanguage(lang i18n.Lang) {
 	a.lang = i18n.Normalize(string(lang))
-	cfg := config.Config{
-		Language: string(a.lang),
-		LogLevel: a.logLevel,
-		Hotkeys:  a.hotkeys,
-		Prefixes: config.Prefixes{
-			File:    a.prefixes.File,
-			Folder:  a.prefixes.Folder,
-			Service: a.prefixes.Service,
-			Program: a.prefixes.Program,
-			Help:    a.prefixes.Help,
-		},
-	}
-	if err := config.Save(cfg); err != nil {
-		applog.Errorf("save config: %v", err)
-	}
+	a.saveConfig()
 	a.updateTrayMenu()
 	if a.panel != nil {
 		a.panel.Update(func() {})
@@ -163,6 +156,7 @@ func (a *App) SetLanguage(lang i18n.Lang) {
 
 // SaveState persists in-memory folder history and program MRU weights on graceful exit.
 func (a *App) SaveState() {
+	a.stopLocalKeymapEngine()
 	if a.folders != nil {
 		if err := a.folders.Save(); err != nil {
 			applog.Errorf("save folder history: %v", err)
@@ -213,6 +207,7 @@ func (a *App) Ready() {
 	a.setupTray()
 	a.refreshPrograms()
 	a.refreshServices(true)
+	a.syncKeymapEngine()
 
 	if !mygo.App.WasOpenedAtLogin() {
 		a.Show()
@@ -237,6 +232,11 @@ func (a *App) registerHotkeys() {
 // SetQuitting marks whether the application is shutting down.
 func (a *App) SetQuitting(v bool) {
 	a.quitting = v
+	if v {
+		a.stopLocalKeymapEngine()
+	} else {
+		a.syncKeymapEngine()
+	}
 }
 
 // Show displays the launcher centered horizontally near the upper fourth of the active monitor.

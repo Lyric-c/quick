@@ -1,0 +1,623 @@
+//go:build windows
+
+package keymap
+
+import (
+	"fmt"
+	"os"
+	"runtime"
+	"sync/atomic"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"quick/internal/applog"
+	"quick/internal/config"
+)
+
+const (
+	whKeyboardLL = 13
+
+	wmKeyDown    = 0x0100
+	wmKeyUp      = 0x0101
+	wmSysKeyDown = 0x0104
+	wmSysKeyUp   = 0x0105
+	wmClose      = 0x0010
+	wmAppReload  = 0x8000 + 1
+	wmAppStop    = 0x8000 + 2
+
+	msgfltAllow          = 1
+	llkhfLowerILInjected = 0x02
+	llkhfInjected        = 0x10
+
+	inputKeyboard        = 1
+	keyEventfExtendedKey = 0x0001
+	keyEventfKeyUp       = 0x0002
+	mapvkToVsc           = 0
+
+	keymapExtraInfo = 0x51554B4D // "QUKM"
+
+	engineWindowClass = "QuickKeymapEngine"
+	engineMutexName   = `Local\QuickKeymapEngine`
+)
+
+var (
+	user32   = windows.NewLazySystemDLL("user32.dll")
+	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+
+	procSetWindowsHookExW           = user32.NewProc("SetWindowsHookExW")
+	procCallNextHookEx              = user32.NewProc("CallNextHookEx")
+	procUnhookWindowsHookEx         = user32.NewProc("UnhookWindowsHookEx")
+	procGetMessageW                 = user32.NewProc("GetMessageW")
+	procTranslateMessage            = user32.NewProc("TranslateMessage")
+	procDispatchMessageW            = user32.NewProc("DispatchMessageW")
+	procDefWindowProcW              = user32.NewProc("DefWindowProcW")
+	procRegisterClassExW            = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW             = user32.NewProc("CreateWindowExW")
+	procDestroyWindow               = user32.NewProc("DestroyWindow")
+	procPostQuitMessage             = user32.NewProc("PostQuitMessage")
+	procSendInput                   = user32.NewProc("SendInput")
+	procMapVirtualKeyW              = user32.NewProc("MapVirtualKeyW")
+	procGetAsyncKeyState            = user32.NewProc("GetAsyncKeyState")
+	procFindWindowW                 = user32.NewProc("FindWindowW")
+	procPostMessageW                = user32.NewProc("PostMessageW")
+	procGetWindowThreadProcessID    = user32.NewProc("GetWindowThreadProcessId")
+	procGetForegroundWindow         = user32.NewProc("GetForegroundWindow")
+	procGetShellWindow              = user32.NewProc("GetShellWindow")
+	procChangeWindowMessageFilterEx = user32.NewProc("ChangeWindowMessageFilterEx")
+
+	procGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
+)
+
+type wndClassExW struct {
+	cbSize        uint32
+	style         uint32
+	lpfnWndProc   uintptr
+	cbClsExtra    int32
+	cbWndExtra    int32
+	hInstance     uintptr
+	hIcon         uintptr
+	hCursor       uintptr
+	hbrBackground uintptr
+	lpszMenuName  *uint16
+	lpszClassName *uint16
+	hIconSm       uintptr
+}
+
+type winMsg struct {
+	hwnd    uintptr
+	message uint32
+	wParam  uintptr
+	lParam  uintptr
+	time    uint32
+	pt      struct{ x, y int32 }
+}
+
+type kbdLLHookStruct struct {
+	vkCode      uint32
+	scanCode    uint32
+	flags       uint32
+	time        uint32
+	dwExtraInfo uintptr
+}
+
+// keyboardInput matches the Windows KEYBDINPUT layout on 64-bit Windows.
+type keyboardInput struct {
+	wVK         uint16
+	wScan       uint16
+	dwFlags     uint32
+	time        uint32
+	dwExtraInfo uintptr
+}
+
+// input matches the Windows INPUT layout (40 bytes on 64-bit Windows:
+// DWORD type, padding, 32-byte union whose largest member is MOUSEINPUT).
+type input struct {
+	typ uint32
+	_   uint32
+	ki  keyboardInput
+	_   [8]byte
+}
+
+var (
+	_ [40 - unsafe.Sizeof(input{})]byte
+	_ [unsafe.Sizeof(input{}) - 40]byte
+)
+
+type runtimeConfig struct {
+	enabled       bool
+	coverElevated bool
+	compiled      *Compiled
+}
+
+type engineRuntime struct {
+	hwnd         uintptr
+	hook         uintptr
+	engine       *Engine
+	taskMode     bool
+	elevated     bool
+	skipElevated bool
+	pending      atomic.Pointer[runtimeConfig]
+	lastStat     time.Time
+	lastSize     int64
+}
+
+var (
+	activeRuntime *engineRuntime
+	activeEngine  *Engine
+)
+
+// The following state is only touched on the hook/message-loop thread.
+var (
+	activeSkipElevated bool // elevated engine with cover_elevated=false: skip elevated foreground windows
+	fgSkipActive       bool // currently skipping an elevated foreground window (state was reset)
+	fgCacheHwnd        uintptr
+	fgCacheElevated    bool
+	fgCacheAt          time.Time
+)
+
+var (
+	lowLevelKeyboardProcCallback = windows.NewCallback(lowLevelKeyboardProc)
+	engineWndProcCallback        = windows.NewCallback(engineWndProc)
+)
+
+func nativePtr(addr uintptr) unsafe.Pointer {
+	return *(*unsafe.Pointer)(unsafe.Pointer(&addr))
+}
+
+func loadRuntimeConfig(path string) *runtimeConfig {
+	cfg := config.LoadFrom(path)
+	specs := make([]Spec, 0, len(cfg.Keyboard.Remaps))
+	for _, r := range cfg.Keyboard.Remaps {
+		specs = append(specs, Spec{From: r.From, To: r.To})
+	}
+	compiled := Compile(specs)
+	for _, w := range compiled.Warnings() {
+		applog.Warnf("Quick keymap: %s", w)
+	}
+	return &runtimeConfig{
+		enabled:       cfg.Keyboard.Enabled,
+		coverElevated: cfg.Keyboard.CoverElevated,
+		compiled:      compiled,
+	}
+}
+
+func isExtendedVK(vk uint16) bool {
+	switch vk {
+	case 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2C, 0x2D, 0x2E,
+		0x5B, 0x5C, 0xA3, 0xA5:
+		return true
+	}
+	return false
+}
+
+func injectResult(res *Result) {
+	if res == nil || res.OutputCount <= 0 {
+		return
+	}
+	var inputs [MaxOutputs]input
+	n := res.OutputCount
+	if n > len(inputs) {
+		n = len(inputs)
+	}
+	for i := 0; i < n; i++ {
+		out := res.Outputs[i]
+		var flags uint32
+		if !out.Down {
+			flags |= keyEventfKeyUp
+		}
+		var scan uintptr
+		if out.VK != DummyVK {
+			scan, _, _ = procMapVirtualKeyW.Call(uintptr(out.VK), mapvkToVsc)
+			if isExtendedVK(out.VK) {
+				flags |= keyEventfExtendedKey
+			}
+		}
+		inputs[i] = input{
+			typ: inputKeyboard,
+			ki: keyboardInput{
+				wVK:         out.VK,
+				wScan:       uint16(scan),
+				dwFlags:     flags,
+				dwExtraInfo: keymapExtraInfo,
+			},
+		}
+	}
+	procSendInput.Call(
+		uintptr(n),
+		uintptr(unsafe.Pointer(&inputs[0])),
+		unsafe.Sizeof(input{}),
+	)
+}
+
+func seedModifiers(e *Engine) {
+	candidates := []uint16{
+		vkLMenu, vkRMenu, vkLCtrl, vkRCtrl, vkLShift, vkRShift, vkWin, vkRWin,
+		vkAlt, vkCtrl, vkShift,
+	}
+	for _, raw := range candidates {
+		r, _, _ := procGetAsyncKeyState.Call(uintptr(raw))
+		if int16(r) < 0 {
+			e.SetRawModifierDown(raw, true)
+		}
+	}
+}
+
+func callNextHook(code, wParam, lParam uintptr) uintptr {
+	r, _, _ := procCallNextHookEx.Call(0, code, wParam, lParam)
+	return r
+}
+
+func lowLevelKeyboardProc(code uintptr, wParam, lParam uintptr) uintptr {
+	if code != 0 || wParam == 0 || lParam == 0 {
+		return callNextHook(code, wParam, lParam)
+	}
+	switch wParam {
+	case wmKeyDown, wmKeyUp, wmSysKeyDown, wmSysKeyUp:
+	default:
+		return callNextHook(code, wParam, lParam)
+	}
+
+	kbd := (*kbdLLHookStruct)(nativePtr(lParam))
+	if kbd == nil {
+		return callNextHook(code, wParam, lParam)
+	}
+	if kbd.flags&(llkhfInjected|llkhfLowerILInjected) != 0 || kbd.dwExtraInfo == keymapExtraInfo {
+		return callNextHook(code, wParam, lParam)
+	}
+
+	eng := activeEngine
+	if eng == nil || kbd.vkCode >= 256 {
+		return callNextHook(code, wParam, lParam)
+	}
+
+	down := wParam == wmKeyDown || wParam == wmSysKeyDown
+
+	// An elevated engine running with cover_elevated=false must leave elevated
+	// foreground windows untouched while still remapping normal windows.
+	if activeSkipElevated && foregroundIsElevated() {
+		if !fgSkipActive {
+			res := eng.Reset()
+			injectResult(&res)
+			fgSkipActive = true
+		}
+		return callNextHook(code, wParam, lParam)
+	}
+	if fgSkipActive {
+		fgSkipActive = false
+		seedModifiers(eng)
+	}
+
+	res := eng.Process(KeyEvent{VK: uint16(kbd.vkCode), Down: down})
+	if res.OutputCount > 0 {
+		injectResult(&res)
+	}
+	if res.Suppress {
+		return 1
+	}
+	return callNextHook(code, wParam, lParam)
+}
+
+func processIsElevated(pid uint32) bool {
+	if pid == 0 {
+		return false
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		// Access denied typically means a higher-integrity process; be conservative.
+		return true
+	}
+	defer windows.CloseHandle(h)
+	var tok windows.Token
+	if err := windows.OpenProcessToken(h, windows.TOKEN_QUERY, &tok); err != nil {
+		return true
+	}
+	defer func() { _ = tok.Close() }()
+	return tok.IsElevated()
+}
+
+func shellSessionElevated() bool {
+	r, _, _ := procGetShellWindow.Call()
+	if r == 0 {
+		return false
+	}
+	var pid uint32
+	procGetWindowThreadProcessID.Call(r, uintptr(unsafe.Pointer(&pid)))
+	runtime.KeepAlive(&pid)
+	return processIsElevated(pid)
+}
+
+// SessionShellElevated reports whether the desktop shell runs elevated
+// (typically UAC disabled or the built-in Administrator account), in which
+// case all windows have the same integrity level and "cover elevated windows"
+// cannot change behavior.
+func SessionShellElevated() bool {
+	return shellSessionElevated()
+}
+
+func foregroundIsElevated() bool {
+	r, _, _ := procGetForegroundWindow.Call()
+	hwnd := r
+	if hwnd == 0 {
+		return false
+	}
+	if fgCacheHwnd == hwnd && time.Since(fgCacheAt) < time.Second {
+		return fgCacheElevated
+	}
+	var pid uint32
+	procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	runtime.KeepAlive(&pid)
+	elevated := processIsElevated(pid)
+	fgCacheHwnd = hwnd
+	fgCacheElevated = elevated
+	fgCacheAt = time.Now()
+	return elevated
+}
+
+func engineWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
+	switch msg {
+	case wmAppReload:
+		rt := activeRuntime
+		if rt != nil {
+			if cfg := rt.pending.Swap(nil); cfg != nil {
+				if rt.applyConfig(cfg) {
+					rt.shutdown()
+					procDestroyWindow.Call(hwnd)
+					procPostQuitMessage.Call(0)
+				}
+			}
+		}
+		return 0
+	case wmClose, wmAppStop:
+		rt := activeRuntime
+		if rt != nil {
+			rt.shutdown()
+		}
+		procDestroyWindow.Call(hwnd)
+		procPostQuitMessage.Call(0)
+		return 0
+	}
+	r, _, _ := procDefWindowProcW.Call(hwnd, uintptr(msg), wParam, lParam)
+	return r
+}
+
+func (rt *engineRuntime) installHook() {
+	hInst, _, _ := procGetModuleHandleW.Call(0)
+	hook, _, hookErr := procSetWindowsHookExW.Call(whKeyboardLL, lowLevelKeyboardProcCallback, hInst, 0)
+	if hook == 0 {
+		applog.Errorf("Quick keymap: SetWindowsHookEx failed: %v", hookErr)
+		return
+	}
+	rt.hook = hook
+	applog.Infof("Quick keymap: keyboard hook installed")
+}
+
+func (rt *engineRuntime) shutdown() {
+	if rt.engine != nil {
+		res := rt.engine.Reset()
+		injectResult(&res)
+		rt.engine = nil
+		activeEngine = nil
+	}
+	if rt.hook != 0 {
+		procUnhookWindowsHookEx.Call(rt.hook)
+		rt.hook = 0
+	}
+	activeSkipElevated = false
+	fgSkipActive = false
+	fgCacheHwnd = 0
+}
+
+// applyConfig releases any active remap state and applies cfg. It returns true
+// when this task-mode engine should exit because cover_elevated was disabled.
+func (rt *engineRuntime) applyConfig(cfg *runtimeConfig) bool {
+	if rt.engine != nil {
+		res := rt.engine.Reset()
+		injectResult(&res)
+		rt.engine = nil
+		activeEngine = nil
+	}
+	if rt.hook != 0 {
+		procUnhookWindowsHookEx.Call(rt.hook)
+		rt.hook = 0
+	}
+	activeSkipElevated = false
+	fgSkipActive = false
+	fgCacheHwnd = 0
+	if rt.taskMode && (cfg == nil || !cfg.enabled || !cfg.coverElevated) {
+		applog.Infof("Quick keymap: task engine exiting (enabled=%v cover_elevated=%v)",
+			cfg != nil && cfg.enabled, cfg != nil && cfg.coverElevated)
+		return true
+	}
+	if cfg == nil || !cfg.enabled {
+		applog.Infof("Quick keymap: engine disabled")
+		return false
+	}
+	rt.skipElevated = rt.elevated && !cfg.coverElevated && !shellSessionElevated()
+	activeSkipElevated = rt.skipElevated
+	rt.engine = NewEngine(cfg.compiled)
+	seedModifiers(rt.engine)
+	activeEngine = rt.engine
+	rt.installHook()
+	return false
+}
+
+func (rt *engineRuntime) pollConfig(path string, hwnd uintptr, done <-chan struct{}) {
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+			st, err := os.Stat(path)
+			if err != nil {
+				continue
+			}
+			mod := st.ModTime()
+			size := st.Size()
+			if mod.Equal(rt.lastStat) && size == rt.lastSize {
+				continue
+			}
+			rt.lastStat = mod
+			rt.lastSize = size
+			rt.pending.Store(loadRuntimeConfig(path))
+			procPostMessageW.Call(hwnd, wmAppReload, 0, 0)
+		}
+	}
+}
+
+func engineWindowExists() bool {
+	classPtr, err := windows.UTF16PtrFromString(engineWindowClass)
+	if err != nil {
+		return false
+	}
+	hwnd, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(classPtr)), 0)
+	runtime.KeepAlive(classPtr)
+	return hwnd != 0
+}
+
+// ShutdownRunningEngine asks any running keyboard engine (normal or elevated)
+// to release held keys and exit. Used when the launcher quits.
+func ShutdownRunningEngine() {
+	classPtr, err := windows.UTF16PtrFromString(engineWindowClass)
+	if err != nil {
+		return
+	}
+	hwnd, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(classPtr)), 0)
+	runtime.KeepAlive(classPtr)
+	if hwnd != 0 {
+		procPostMessageW.Call(hwnd, wmAppStop, 0, 0)
+	}
+}
+
+func engineProcessID() (uint32, bool) {
+	classPtr, err := windows.UTF16PtrFromString(engineWindowClass)
+	if err != nil {
+		return 0, false
+	}
+	hwnd, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(classPtr)), 0)
+	runtime.KeepAlive(classPtr)
+	if hwnd == 0 {
+		return 0, false
+	}
+	var pid uint32
+	procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
+	runtime.KeepAlive(&pid)
+	if pid == 0 {
+		return 0, false
+	}
+	return pid, true
+}
+
+// RunEngine runs the background keyboard remapping engine until WM_CLOSE/WM_QUIT.
+// Only one engine instance may run per session; additional starts exit quietly.
+// taskMode identifies the elevated logon-task engine, which exits if
+// cover_elevated is disabled in config (e.g. a stale task left from an upgrade).
+func RunEngine(configPath string, taskMode bool) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	namePtr, err := windows.UTF16PtrFromString(engineMutexName)
+	if err != nil {
+		return err
+	}
+	mutex, mutexErr := windows.CreateMutex(nil, false, namePtr)
+	runtime.KeepAlive(namePtr)
+	if mutex == 0 {
+		return fmt.Errorf("create keymap mutex: %w", mutexErr)
+	}
+	if mutexErr == windows.ERROR_ALREADY_EXISTS {
+		_ = windows.CloseHandle(mutex)
+		return nil
+	}
+	defer windows.CloseHandle(mutex)
+
+	elevated := windows.GetCurrentProcessToken().IsElevated()
+	initial := loadRuntimeConfig(configPath)
+	if taskMode && (!initial.enabled || !initial.coverElevated) {
+		applog.Infof("Quick keymap: task engine exiting (enabled=%v cover_elevated=%v)",
+			initial.enabled, initial.coverElevated)
+		return nil
+	}
+
+	rt := &engineRuntime{taskMode: taskMode, elevated: elevated}
+	activeRuntime = rt
+
+	if st, statErr := os.Stat(configPath); statErr == nil {
+		rt.lastStat = st.ModTime()
+		rt.lastSize = st.Size()
+	}
+	if rt.applyConfig(initial) {
+		activeRuntime = nil
+		return nil
+	}
+
+	hInst, _, _ := procGetModuleHandleW.Call(0)
+	className, err := windows.UTF16PtrFromString(engineWindowClass)
+	if err != nil {
+		activeRuntime = nil
+		return err
+	}
+	wc := wndClassExW{
+		cbSize:        uint32(unsafe.Sizeof(wndClassExW{})),
+		lpfnWndProc:   engineWndProcCallback,
+		hInstance:     hInst,
+		lpszClassName: className,
+	}
+	atom, _, regErr := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
+	runtime.KeepAlive(className)
+	if atom == 0 {
+		rt.shutdown()
+		activeRuntime = nil
+		return fmt.Errorf("register keymap window class: %v", regErr)
+	}
+	titlePtr, err := windows.UTF16PtrFromString("Quick Keymap Engine")
+	if err != nil {
+		rt.shutdown()
+		activeRuntime = nil
+		return err
+	}
+	hwnd, _, createErr := procCreateWindowExW.Call(
+		0,
+		uintptr(unsafe.Pointer(className)),
+		uintptr(unsafe.Pointer(titlePtr)),
+		0,
+		0, 0, 0, 0,
+		0, 0, hInst, 0,
+	)
+	runtime.KeepAlive(className)
+	runtime.KeepAlive(titlePtr)
+	if hwnd == 0 {
+		rt.shutdown()
+		activeRuntime = nil
+		return fmt.Errorf("create keymap window: %v", createErr)
+	}
+	rt.hwnd = hwnd
+	if procChangeWindowMessageFilterEx.Find() == nil {
+		if ok, _, filterErr := procChangeWindowMessageFilterEx.Call(hwnd, wmAppStop, msgfltAllow, 0); ok == 0 {
+			applog.Warnf("Quick keymap: allow shutdown message failed: %v", filterErr)
+		}
+	}
+
+	done := make(chan struct{})
+	go rt.pollConfig(configPath, hwnd, done)
+
+	applog.Infof("Quick keymap: engine started")
+	var msg winMsg
+	for {
+		r, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
+		if int32(r) <= 0 {
+			break
+		}
+		procTranslateMessage.Call(uintptr(unsafe.Pointer(&msg)))
+		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&msg)))
+	}
+
+	close(done)
+	rt.shutdown()
+	activeRuntime = nil
+	procDestroyWindow.Call(hwnd)
+	applog.Infof("Quick keymap: engine stopped")
+	return nil
+}

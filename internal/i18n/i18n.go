@@ -135,19 +135,25 @@ type Strings struct {
 	HelpBadgeCmd          string
 	HelpBadgeCfg          string
 
-	TrayOpen             string
-	TrayRefresh          string
-	TrayOpenConfig       string
-	TrayReloadConfig     string
-	TrayOpenLog          string
-	TrayOpenAppDir       string
-	TrayLogin            string
-	TrayLanguage         string
-	TrayLangZH           string
-	TrayLangEN           string
-	TrayQuit             string
-	StatusConfigReloaded string
-	DialogErrTitle       string
+	TrayOpen                        string
+	TrayRefresh                     string
+	TrayOpenConfig                  string
+	TrayReloadConfig                string
+	TrayOpenLog                     string
+	TrayOpenAppDir                  string
+	TrayKeyboardMenu                string
+	TrayKeyboardEnabled             string
+	TrayKeyboardElevated            string
+	TrayKeyboardElevatedUnavailable string
+	TrayLogin                       string
+	TrayLanguage                    string
+	TrayLangZH                      string
+	TrayLangEN                      string
+	TrayQuit                        string
+	StatusConfigReloaded            string
+	StatusKeyboardOn                string
+	StatusKeyboardOff               string
+	DialogErrTitle                  string
 }
 
 var zhStrings = Strings{
@@ -266,19 +272,25 @@ var zhStrings = Strings{
 	HelpBadgeCmd:          "命令",
 	HelpBadgeCfg:          "配置",
 
-	TrayOpen:             "打开 Quick",
-	TrayRefresh:          "刷新程序与服务",
-	TrayOpenConfig:       "打开配置文件 (quick.json)",
-	TrayReloadConfig:     "重新加载配置",
-	TrayOpenLog:          "打开日志文件 (quick.log)",
-	TrayOpenAppDir:       "打开程序所在目录",
-	TrayLogin:            "开机自启动",
-	TrayLanguage:         "语言 (Language)",
-	TrayLangZH:           "简体中文",
-	TrayLangEN:           "English",
-	TrayQuit:             "退出",
-	StatusConfigReloaded: "配置已重新加载",
-	DialogErrTitle:       "Quick 启动错误",
+	TrayOpen:                        "打开 Quick",
+	TrayRefresh:                     "刷新程序与服务",
+	TrayOpenConfig:                  "打开配置文件 (quick.json)",
+	TrayReloadConfig:                "重新加载配置",
+	TrayOpenLog:                     "打开日志文件 (quick.log)",
+	TrayOpenAppDir:                  "打开程序所在目录",
+	TrayKeyboardMenu:                "键盘重映射",
+	TrayKeyboardEnabled:             "启用键盘重映射",
+	TrayKeyboardElevated:            "覆盖管理员窗口",
+	TrayKeyboardElevatedUnavailable: "覆盖管理员窗口（当前会话不适用）",
+	TrayLogin:                       "开机自启动",
+	TrayLanguage:                    "语言 (Language)",
+	TrayLangZH:                      "简体中文",
+	TrayLangEN:                      "English",
+	TrayQuit:                        "退出",
+	StatusConfigReloaded:            "配置已重新加载",
+	StatusKeyboardOn:                "键盘重映射已开启",
+	StatusKeyboardOff:               "键盘重映射已关闭",
+	DialogErrTitle:                  "Quick 启动错误",
 }
 
 var enStrings = Strings{
@@ -397,19 +409,25 @@ var enStrings = Strings{
 	HelpBadgeCmd:          "Cmd",
 	HelpBadgeCfg:          "Config",
 
-	TrayOpen:             "Open Quick",
-	TrayRefresh:          "Refresh Programs & Services",
-	TrayOpenConfig:       "Open Config (quick.json)",
-	TrayReloadConfig:     "Reload Config",
-	TrayOpenLog:          "Open Log (quick.log)",
-	TrayOpenAppDir:       "Open App Directory",
-	TrayLogin:            "Open at Login",
-	TrayLanguage:         "Language (语言)",
-	TrayLangZH:           "简体中文",
-	TrayLangEN:           "English",
-	TrayQuit:             "Quit",
-	StatusConfigReloaded: "Configuration reloaded",
-	DialogErrTitle:       "Quick Startup Error",
+	TrayOpen:                        "Open Quick",
+	TrayRefresh:                     "Refresh Programs & Services",
+	TrayOpenConfig:                  "Open Config (quick.json)",
+	TrayReloadConfig:                "Reload Config",
+	TrayOpenLog:                     "Open Log (quick.log)",
+	TrayOpenAppDir:                  "Open App Directory",
+	TrayKeyboardMenu:                "Keyboard Remapping",
+	TrayKeyboardEnabled:             "Enable Keyboard Remapping",
+	TrayKeyboardElevated:            "Cover Elevated Windows",
+	TrayKeyboardElevatedUnavailable: "Cover Elevated Windows (Not applicable)",
+	TrayLogin:                       "Open at Login",
+	TrayLanguage:                    "Language (语言)",
+	TrayLangZH:                      "简体中文",
+	TrayLangEN:                      "English",
+	TrayQuit:                        "Quit",
+	StatusConfigReloaded:            "Configuration reloaded",
+	StatusKeyboardOn:                "Keyboard remapping enabled",
+	StatusKeyboardOff:               "Keyboard remapping disabled",
+	DialogErrTitle:                  "Quick Startup Error",
 }
 
 // Text returns the localized string table for lang.

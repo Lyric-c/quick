@@ -29,7 +29,7 @@
 
 ```text
 quick/
-├── main.go                          # 入口：分级日志初始化、便携路径、单实例锁、UAC 提权、退出持久化
+├── main.go                          # 入口：分级日志初始化、便携路径、单实例锁、UAC/键盘引擎 helper 模式、退出持久化
 ├── Makefile                         # 构建、测试、图标生成与 zip 打包目标 (quick.exe)
 ├── mise.toml                        # mise Go 版本声明
 ├── rsrc_windows_amd64.syso          # Windows PE 图标资源（go build 自动链接进 quick.exe）
@@ -41,8 +41,13 @@ quick/
 ├── DEVELOPMENT.md                   # 本文档：开发与维护规范
 └── internal/
     ├── applog/                      # 分级日志 (debug/info/warn/error)，默认 warn，支持 2 MiB 轮转与热调整
-    ├── config/                      # quick.json 读写、热键/日志等级/前缀归一化、冲突检测与自动升级
+    ├── config/                      # quick.json 读写、热键/日志等级/前缀/键盘映射归一化、冲突检测与自动升级
     ├── i18n/                        # 中英双语字符串表（默认 zh），支持动态前缀格式化
+    ├── keymap/                      # 键盘重映射引擎
+    │   ├── rules.go                 # 键名/规则解析、校验与查表（纯 Go）
+    │   ├── engine.go                # 单键与快捷键状态机（纯 Go，可在 Linux 单测）
+    │   ├── hook_windows.go / hook_other.go   # WH_KEYBOARD_LL 钩子、SendInput 注入与配置轮询
+    │   └── task_windows.go / task_other.go   # 本地子进程与最高权限登录计划任务管理
     ├── launcher/                    # 核心领域模型 (Result, Mode, ActionID) 与查询路由 (ParseQueryWithPrefixes)
     ├── search/                      # 类 fzf 动态规划模糊评分 (ScoreText)，支持连续匹配、词界与路径段加分
     ├── winapi/                      # Windows Shell 执行、UAC RunAs、资源管理器定位/新开窗口、Shell 图标提取
@@ -58,6 +63,7 @@ quick/
     └── ui/                          # mygo/ui 启动器面板拆分模块
         ├── palette.go               # 窗口生命周期、状态、防抖搜索调度与视图渲染
         ├── actions.go               # 快捷键/按钮动作分发与 MRU/历史记录
+        ├── keyboard.go              # 键盘引擎生命周期管理与托盘键盘重映射开关
         ├── icons.go                 # 256 项 LRU 异步图标缓存与解码调度
         ├── help.go                  # /help 帮助列表与 / 命令候选生成
         └── tray.go                  # 系统托盘菜单、配置打开与热重载
@@ -66,8 +72,8 @@ quick/
 ### 依赖边界原则
 1. `internal/launcher` 与 `internal/search` 保持纯 Go 无平台依赖，可直接在 Linux/WSL 运行全量单测。
 2. `internal/config`、`internal/i18n` 不依赖 `ui` 或具体 `provider`。
-3. 涉及 Windows DLL / SCM / Registry / GDI / `WM_COPYDATA` 的代码必须拆分到 `*_windows.go` 与 `*_other.go`（stub），保证在 Linux 主机上 `go test ./...` 与 `GOOS=windows go vet ./...` 均能直接运行。
-4. 协议解析与纯逻辑尽量下沉到无构建标签的文件中（例如 `internal/provider/everything/types.go` 的 `ParseIPCListBytes`），确保无需真机即可通过单元测试覆盖二进制解析边界。
+3. 涉及 Windows DLL / SCM / Registry / GDI / `WM_COPYDATA` / 低级键盘钩子的代码必须拆分到 `*_windows.go` 与 `*_other.go`（stub），保证在 Linux 主机上 `go test ./...` 与 `GOOS=windows go vet ./...` 均能直接运行。
+4. 协议解析与纯逻辑尽量下沉到无构建标签的文件中（例如 `internal/provider/everything/types.go` 的 `ParseIPCListBytes`、`internal/keymap/engine.go` 的键盘状态机），确保无需真机即可通过单元测试覆盖二进制解析与重映射状态边界。
 
 ---
 
@@ -77,7 +83,8 @@ quick/
 - 所有程序产生的文件（`quick.json`、`folder-history.json`、`program-mru.json`、`quick.log`）必须通过 `config.Path(...)` 写入可执行文件所在目录（`config.ExeDir()`）。
 - 日志统一经 `internal/applog` 输出（`Debugf` / `Infof` / `Warnf` / `Errorf`），默认级别为 `warn`，通过 `quick.json` 的 `log_level` 配置并在 `ReloadConfig()` 时热生效；`applog.Init` 启动时对超过 2 MiB 的 `quick.log` 自动轮转为 `quick.log.1`。
 - `folder-history.json` 与 `program-mru.json` 严格遵循：**启动读取 -> 运行期仅在内存中维护 -> 仅在正常退出回调（`OnBeforeQuit` / `OnWillQuit` / `App.Run` 退出）时写入磁盘**；异常崩溃时不触发保存。
-- `config.Load()` 与 `config.EnsureFile()` 会通过 `CheckPrefixConflicts` 检测重复前缀并在日志打印警告；`EnsureFile()` 使用 `CurrentVersion`（当前为 `3`）与键完整性检查，若配置文件缺失或为旧版/缺字段，在保留用户已有自定义值的前提下自动升级并写回最新版 `quick.json`。
+- `config.Load()` 与 `config.EnsureFile()` 会通过 `CheckPrefixConflicts` 检测重复前缀并在日志打印警告；`EnsureFile()` 使用 `CurrentVersion`（当前为 `4`）与键完整性检查（含 `prefixes` 与 `keyboard` 子键），若配置文件缺失或为旧版/缺字段，在保留用户已有自定义值的前提下自动升级并写回最新版 `quick.json`。
+- `SetLanguage` 等所有写配置的路径统一走 `App.saveConfig()`（`internal/ui/keyboard.go`），新增配置字段时必须同步加入该函数，避免切换语言/托盘开关时丢失 `keyboard` 等自定义配置。
 - 未来若在 `Config` 新增配置字段，需同步递增 `config.CurrentVersion`、更新 `loadFile` 键检查与单测，确保老版本配置启动即自动迁移。
 
 ### 3.2 命令路由与前缀规范
@@ -104,6 +111,21 @@ quick/
    - 使用隐藏消息窗口并调用 `ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, 0)`，允许跨权限接收 Everything 的回调消息。
 3. **Shell 图标提取（`hiconToPNG`）**：
    - 提取颜色位图 `ii.hbmColor` 时，若全部像素 alpha 为 0，需用全新 `bitmapInfoHeader` 读取 `ii.hbmMask` 还原透明通道；若仍无 `hbmMask` 或遮罩全 0，须将 alpha 设为 255，防止写出全透明空白 PNG。
+
+### 3.5 键盘重映射引擎（PowerToys Keyboard Manager 风格）
+
+- **纯逻辑与平台隔离**：`internal/keymap/rules.go`（键名解析、Modifier/目标校验、编译查表）与 `engine.go`（按键状态机，输出 `Suppress` + `OutputEvent`）不依赖 Windows，可在 Linux 完整单测；Win32 钩子、注入、配置轮询与计划任务全部隔离在 `*_windows.go` / `*_other.go`。
+- **进程入口**：`main.go` 在 GUI 单实例锁与 `mygo.App` 初始化之前处理 `--keymap-engine`（后台引擎）与 `--keymap-task install|remove`（UAC 提权 helper）。引擎本身使用命名互斥量 `Local\QuickKeymapEngine` 与隐藏窗口 `QuickKeymapEngine` 保证单实例，并供 UI 用 `FindWindowW` 检测是否运行。
+- **钩子与注入要点**：
+  - `SetWindowsHookExW(WH_KEYBOARD_LL)` 必须在带消息循环的专用线程安装；回调里只做查表/状态机与 `SendInput`，不做阻塞或日志。
+  - 回调忽略 `LLKHF_INJECTED` / `LLKHF_LOWER_IL_INJECTED` 以及自定义 `dwExtraInfo` 标记，防止自身注入递归触发。
+  - `INPUT` 结构在 64 位下为 40 字节（`type` 4 + padding 4 + union 32 字节）；`SendInput` 必须传正确 cbSize。
+  - 方向键等扩展键注入要带 `KEYEVENTF_EXTENDEDKEY`（否则 NumLock 开启时被当作小键盘方向键），并用 `MapVirtualKeyW(vk, 0)` 填充扫描码（Windows Terminal 会丢弃 scanCode=0 的按键）。
+  - 单键映射吞掉源键 down/up 并注入目标 down/up；快捷键→单键（如 `Alt+H`→`Left`）触发时按 KBM 逻辑发送 dummy `VK 0xFF` down/up、释放原修饰键并注入纯方向键，松开后恢复修饰键状态并再发 dummy；动作键自动重复、多键同时按住、Alt 提前释放等情况由状态机保证不粘键。
+- **配置热重载**：引擎每 500ms 检查 `quick.json` mtime/size，变化后在 `WM_APP+1` 消息里调用旧引擎 `Reset()` 释放可能按住的键与挂起的修饰键，再按新配置 Unhook + 重新 Hook（同时刷新钩子优先级）；`keyboard.enabled=false` 时解除钩子（本地引擎由 UI 托盘开关直接停止，提权引擎则自动退出进程，避免关闭后残留空闲后台进程）。
+- **管理员窗口覆盖**：用户态低级钩子受 UIPI 限制无法截获更高完整性窗口（PowerToys 亦如此，UIAccess 方案要求签名并安装到 Program Files，不适合便携 exe）。因此托盘「覆盖管理员窗口」（点击时请求一次 UAC）通过 `winapi.RunAsAdminWait`（`ShellExecuteExW` + COM STA 初始化 + 等待 helper 退出）运行 `--keymap-task install`，由最高权限 helper 调用 `schtasks.exe /Create /SC ONLOGON /RL HIGHEST` 创建 `QuickKeymapEngine` 任务并立即 `/Run`；移除时先 `/End` 并等待引擎隐藏窗口消失，若 2 秒内仍存在则用 `FindWindowW` 取窗口 PID 后由提权 helper 执行 `taskkill /F /PID` 兜底，确认退出后再 `/Delete`（避免取消勾选后残留管理员引擎继续覆盖管理员窗口）。未安装任务时回退为随 Quick 启动的普通权限子进程（仅覆盖普通窗口）。UAC 安全桌面与锁屏界面仍不可覆盖。
+- **启动器自身权限与残留任务**：托盘构建菜单时通过 `keymap.SessionShellElevated()` 检测桌面 Shell（`GetShellWindow()` 进程令牌 `IsElevated`）是否提权；在 UAC 关闭/内置 Administrator 等全高权限会话中，`覆盖管理员窗口` 菜单项会 `Disabled: true` 置灰并显示「覆盖管理员窗口（当前会话不适用）」（`toggleKeyboardElevated` 也会拦截），避免给出无效选项。提权引擎若以普通覆盖模式启动（`cover_elevated=false`，例如由管理员权限的 Quick 拉起本地引擎），会在钩子回调中缓存并检查前台窗口进程令牌（`GetForegroundWindow` + `OpenProcessToken/IsElevated`）：管理员/SYSTEM 前台窗口直接透传不映射，普通窗口照常映射；切换前台窗口时调用 `Reset()`/重新 `seedModifiers()` 清理状态。新安装的任务引擎带 `--keymap-engine --cover-elevated`，在 `cover_elevated=false` 或 `enabled=false` 时启动/热重载直接退出（旧版无参数遗留任务在 `cover_elevated=false` 时按普通覆盖模式跳过管理员窗口，也可用托盘开关或 `schtasks /Delete` 清理）。Quick 退出时通过 `keymap.ShutdownRunningEngine()` 向引擎隐藏窗口 `PostMessage(WM_APP+2)`（引擎创建窗口后用 `ChangeWindowMessageFilterEx` 放行该消息），让提权引擎也能释放按键并退出，避免退出后残留进程。
+- **排查**：低级钩子优先级遵循“最后注册者最先收到事件”，若其它键盘工具后启动，可在托盘关闭再开启「启用键盘重映射」（写 `quick.json` 触发引擎重载并重新 Hook），并避免与 PowerToys Keyboard Manager 同时启用。
 
 ---
 
@@ -132,3 +154,4 @@ quick/
 - [ ] 验证无输入时面板显示空白，输入 `/help ` 可列出完整命令与快捷操作。
 - [ ] 如改动配置项，确认旧版 `quick.json` 可平滑兼容、且托盘切换语言不会丢失自定义字段。
 - [ ] 在 Windows 真机环境验证涉及 Win32 / Everything / SCM / Explorer 的行为（Linux 测试环境无法直接运行 `*_windows.go` 系统调用）。
+- [ ] 如改动键盘引擎：禁用 PowerToys Keyboard Manager 后分别在普通窗口与管理员窗口验证 `CapsLock→Esc`、`Alt+hjkl→纯方向键`、Alt 单独/Alt+Tab/Alt+点击旁路、多键同按与先松 Alt 不粘键、NumLock 开启时方向键仍正常、托盘开关即时解除钩子与配置热重载。

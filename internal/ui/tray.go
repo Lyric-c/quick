@@ -5,6 +5,7 @@ import (
 	"quick/internal/applog"
 	"quick/internal/config"
 	"quick/internal/i18n"
+	"quick/internal/keymap"
 	"quick/internal/winapi"
 )
 
@@ -28,6 +29,11 @@ func (a *App) updateTrayMenu() {
 		return
 	}
 	tr := a.tr()
+	shellElevated := keymap.SessionShellElevated()
+	elevatedLabel := tr.TrayKeyboardElevated
+	if shellElevated {
+		elevatedLabel = tr.TrayKeyboardElevatedUnavailable
+	}
 	menu := mygo.NewMenu([]*mygo.MenuItem{
 		{
 			Label:       tr.TrayOpen,
@@ -95,6 +101,24 @@ func (a *App) updateTrayMenu() {
 			},
 		},
 		{
+			Label: tr.TrayKeyboardMenu,
+			Submenu: []*mygo.MenuItem{
+				{
+					Label:   tr.TrayKeyboardEnabled,
+					Type:    mygo.MenuItemCheckbox,
+					Checked: a.keyboard.Enabled,
+					Click:   func(*mygo.MenuItem, *mygo.Window) { a.toggleKeyboardEnabled() },
+				},
+				{
+					Label:    elevatedLabel,
+					Type:     mygo.MenuItemCheckbox,
+					Checked:  a.keyboard.CoverElevated,
+					Disabled: shellElevated,
+					Click:    func(*mygo.MenuItem, *mygo.Window) { a.toggleKeyboardElevated() },
+				},
+			},
+		},
+		{
 			Label:   tr.TrayLogin,
 			Type:    mygo.MenuItemCheckbox,
 			ID:      "login",
@@ -122,6 +146,7 @@ func (a *App) ReloadConfig() {
 	applog.SetLevelString(a.logLevel)
 	a.hotkeys = config.NormalizeHotkeys(cfg.Hotkeys)
 	a.prefixes = toLauncherPrefixes(cfg.Prefixes)
+	a.keyboard = config.NormalizeKeyboard(cfg.Keyboard)
 	a.everythingExeChecked = false
 
 	if a.panel != nil {
@@ -138,4 +163,5 @@ func (a *App) ReloadConfig() {
 	if a.panel != nil {
 		a.panel.Update(func() {})
 	}
+	a.syncKeymapEngine()
 }
