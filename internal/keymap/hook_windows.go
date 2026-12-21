@@ -18,13 +18,27 @@ import (
 const (
 	whKeyboardLL = 13
 
-	wmKeyDown    = 0x0100
-	wmKeyUp      = 0x0101
-	wmSysKeyDown = 0x0104
-	wmSysKeyUp   = 0x0105
-	wmClose      = 0x0010
-	wmAppReload  = 0x8000 + 1
-	wmAppStop    = 0x8000 + 2
+	wmKeyDown          = 0x0100
+	wmKeyUp            = 0x0101
+	wmSysKeyDown       = 0x0104
+	wmSysKeyUp         = 0x0105
+	wmClose            = 0x0010
+	wmInput            = 0x00FF
+	wmPowerBroadcast   = 0x0218
+	wmWtsSessionChange = 0x02B1
+	wmAppReload        = 0x8000 + 1
+	wmAppStop          = 0x8000 + 2
+	wmAppRehook        = 0x8000 + 3
+
+	pbtApmResumeSuspend   = 0x0007
+	pbtApmResumeAutomatic = 0x0012
+
+	wtsConsoleConnect = 0x0002
+	wtsRemoteConnect  = 0x0005
+	wtsSessionUnlock  = 0x0008
+
+	ridevInputSink       = 0x00000100
+	notifyForThisSession = 0
 
 	msgfltAllow          = 1
 	llkhfLowerILInjected = 0x02
@@ -44,6 +58,7 @@ const (
 var (
 	user32   = windows.NewLazySystemDLL("user32.dll")
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+	wtsapi32 = windows.NewLazySystemDLL("wtsapi32.dll")
 
 	procSetWindowsHookExW           = user32.NewProc("SetWindowsHookExW")
 	procCallNextHookEx              = user32.NewProc("CallNextHookEx")
@@ -65,6 +80,11 @@ var (
 	procGetForegroundWindow         = user32.NewProc("GetForegroundWindow")
 	procGetShellWindow              = user32.NewProc("GetShellWindow")
 	procChangeWindowMessageFilterEx = user32.NewProc("ChangeWindowMessageFilterEx")
+	procRegisterRawInputDevices     = user32.NewProc("RegisterRawInputDevices")
+	procGetLastInputInfo            = user32.NewProc("GetLastInputInfo")
+
+	procWTSRegisterSessionNotification   = wtsapi32.NewProc("WTSRegisterSessionNotification")
+	procWTSUnRegisterSessionNotification = wtsapi32.NewProc("WTSUnRegisterSessionNotification")
 
 	procGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
 )
@@ -99,6 +119,20 @@ type kbdLLHookStruct struct {
 	flags       uint32
 	time        uint32
 	dwExtraInfo uintptr
+}
+
+// rawInputDevice mirrors RAWINPUTDEVICE (16 bytes on 64-bit Windows).
+type rawInputDevice struct {
+	usUsagePage uint16
+	usUsage     uint16
+	dwFlags     uint32
+	hwndTarget  uintptr
+}
+
+// lastInputInfo mirrors LASTINPUTINFO.
+type lastInputInfo struct {
+	cbSize uint32
+	dwTime uint32
 }
 
 // keyboardInput matches the Windows KEYBDINPUT layout on 64-bit Windows.
@@ -137,6 +171,7 @@ type engineRuntime struct {
 	taskMode     bool
 	elevated     bool
 	skipElevated bool
+	running      atomic.Bool
 	pending      atomic.Pointer[runtimeConfig]
 	lastStat     time.Time
 	lastSize     int64
@@ -154,6 +189,11 @@ var (
 	fgCacheHwnd        uintptr
 	fgCacheElevated    bool
 	fgCacheAt          time.Time
+)
+
+var (
+	hookEventCounter   atomic.Uint64 // physical key events delivered to the hook
+	rawKeyboardCounter atomic.Uint64 // raw keyboard reports (delivered even if the hook was removed)
 )
 
 var (
@@ -265,6 +305,7 @@ func lowLevelKeyboardProc(code uintptr, wParam, lParam uintptr) uintptr {
 	if kbd.flags&(llkhfInjected|llkhfLowerILInjected) != 0 || kbd.dwExtraInfo == keymapExtraInfo {
 		return callNextHook(code, wParam, lParam)
 	}
+	hookEventCounter.Add(1)
 
 	eng := activeEngine
 	if eng == nil || kbd.vkCode >= 256 {
@@ -368,6 +409,27 @@ func engineWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 			}
 		}
 		return 0
+	case wmAppRehook:
+		if rt := activeRuntime; rt != nil {
+			rt.rehook()
+		}
+		return 0
+	case wmInput:
+		rawKeyboardCounter.Add(1)
+	case wmPowerBroadcast:
+		if wParam == pbtApmResumeSuspend || wParam == pbtApmResumeAutomatic {
+			if rt := activeRuntime; rt != nil {
+				rt.rehook()
+			}
+			return 1
+		}
+	case wmWtsSessionChange:
+		if wParam == wtsSessionUnlock || wParam == wtsConsoleConnect || wParam == wtsRemoteConnect {
+			if rt := activeRuntime; rt != nil {
+				rt.rehook()
+			}
+			return 0
+		}
 	case wmClose, wmAppStop:
 		rt := activeRuntime
 		if rt != nil {
@@ -381,6 +443,37 @@ func engineWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 	return r
 }
 
+// rehook re-registers the low-level keyboard hook, releasing any active
+// remapped state first. It recovers from hooks silently removed by Windows
+// (LowLevelHooksTimeout), sleep/unlock, or later-registered competing hooks.
+func (rt *engineRuntime) rehook() {
+	if rt.engine == nil {
+		return
+	}
+	if rt.hook != 0 {
+		procUnhookWindowsHookEx.Call(rt.hook)
+		rt.hook = 0
+	}
+	res := rt.engine.Reset()
+	injectResult(&res)
+	seedModifiers(rt.engine)
+	activeSkipElevated = rt.skipElevated
+	fgSkipActive = false
+	fgCacheHwnd = 0
+	rt.installHook()
+	applog.Debugf("Quick keymap: keyboard hook re-registered")
+}
+
+func systemLastInputTick() (uint32, bool) {
+	li := lastInputInfo{cbSize: uint32(unsafe.Sizeof(lastInputInfo{}))}
+	r, _, _ := procGetLastInputInfo.Call(uintptr(unsafe.Pointer(&li)))
+	runtime.KeepAlive(&li)
+	if r == 0 {
+		return 0, false
+	}
+	return li.dwTime, true
+}
+
 func (rt *engineRuntime) installHook() {
 	hInst, _, _ := procGetModuleHandleW.Call(0)
 	hook, _, hookErr := procSetWindowsHookExW.Call(whKeyboardLL, lowLevelKeyboardProcCallback, hInst, 0)
@@ -389,10 +482,11 @@ func (rt *engineRuntime) installHook() {
 		return
 	}
 	rt.hook = hook
-	applog.Infof("Quick keymap: keyboard hook installed")
+	applog.Debugf("Quick keymap: keyboard hook installed")
 }
 
 func (rt *engineRuntime) shutdown() {
+	rt.running.Store(false)
 	if rt.engine != nil {
 		res := rt.engine.Reset()
 		injectResult(&res)
@@ -411,6 +505,7 @@ func (rt *engineRuntime) shutdown() {
 // applyConfig releases any active remap state and applies cfg. It returns true
 // when this task-mode engine should exit because cover_elevated was disabled.
 func (rt *engineRuntime) applyConfig(cfg *runtimeConfig) bool {
+	rt.running.Store(false)
 	if rt.engine != nil {
 		res := rt.engine.Reset()
 		injectResult(&res)
@@ -439,30 +534,86 @@ func (rt *engineRuntime) applyConfig(cfg *runtimeConfig) bool {
 	seedModifiers(rt.engine)
 	activeEngine = rt.engine
 	rt.installHook()
+	rt.running.Store(true)
 	return false
 }
 
-func (rt *engineRuntime) pollConfig(path string, hwnd uintptr, done <-chan struct{}) {
+func (rt *engineRuntime) pollConfig(path string, hwnd uintptr, done <-chan struct{}, rawWatchdog bool) {
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
+	var (
+		lastRaw       uint64
+		lastHook      uint64
+		suspicious    int
+		lastRehook    time.Time
+		lastInputTick uint32
+		inputInit     bool
+		inputMisses   int
+	)
 	for {
 		select {
 		case <-done:
 			return
 		case <-ticker.C:
-			st, err := os.Stat(path)
-			if err != nil {
+			if st, err := os.Stat(path); err == nil {
+				mod := st.ModTime()
+				size := st.Size()
+				if !mod.Equal(rt.lastStat) || size != rt.lastSize {
+					rt.lastStat = mod
+					rt.lastSize = size
+					rt.pending.Store(loadRuntimeConfig(path))
+					procPostMessageW.Call(hwnd, wmAppReload, 0, 0)
+				}
+			}
+			if !rt.running.Load() {
+				lastRaw = rawKeyboardCounter.Load()
+				lastHook = hookEventCounter.Load()
+				suspicious = 0
+				inputMisses = 0
 				continue
 			}
-			mod := st.ModTime()
-			size := st.Size()
-			if mod.Equal(rt.lastStat) && size == rt.lastSize {
-				continue
+			raw := rawKeyboardCounter.Load()
+			hookCnt := hookEventCounter.Load()
+			if rawWatchdog {
+				if raw != lastRaw {
+					if hookCnt == lastHook {
+						suspicious++
+					} else {
+						suspicious = 0
+					}
+					lastRaw = raw
+					lastHook = hookCnt
+				} else if hookCnt != lastHook {
+					suspicious = 0
+					lastHook = hookCnt
+				}
+				if suspicious >= 2 && time.Since(lastRehook) >= 3*time.Second {
+					procPostMessageW.Call(hwnd, wmAppRehook, 0, 0)
+					lastRehook = time.Now()
+					suspicious = 0
+					lastRaw = raw
+					lastHook = hookCnt
+				}
+			} else {
+				if hookCnt != lastHook {
+					lastHook = hookCnt
+					inputMisses = 0
+				}
+				if tick, ok := systemLastInputTick(); ok {
+					if !inputInit {
+						lastInputTick = tick
+						inputInit = true
+					} else if tick != lastInputTick {
+						lastInputTick = tick
+						inputMisses++
+						if inputMisses >= 8 && time.Since(lastRehook) >= 10*time.Second {
+							procPostMessageW.Call(hwnd, wmAppRehook, 0, 0)
+							lastRehook = time.Now()
+							inputMisses = 0
+						}
+					}
+				}
 			}
-			rt.lastStat = mod
-			rt.lastSize = size
-			rt.pending.Store(loadRuntimeConfig(path))
-			procPostMessageW.Call(hwnd, wmAppReload, 0, 0)
 		}
 	}
 }
@@ -599,9 +750,25 @@ func RunEngine(configPath string, taskMode bool) error {
 			applog.Warnf("Quick keymap: allow shutdown message failed: %v", filterErr)
 		}
 	}
+	rawWatchdog := false
+	if procRegisterRawInputDevices.Find() == nil {
+		rid := rawInputDevice{usUsagePage: 1, usUsage: 6, dwFlags: ridevInputSink, hwndTarget: hwnd}
+		if ok, _, rawErr := procRegisterRawInputDevices.Call(uintptr(unsafe.Pointer(&rid)), 1, unsafe.Sizeof(rawInputDevice{})); ok == 0 {
+			applog.Warnf("Quick keymap: raw input watchdog unavailable: %v", rawErr)
+		} else {
+			rawWatchdog = true
+		}
+		runtime.KeepAlive(&rid)
+	}
+	wtsRegistered := false
+	if procWTSRegisterSessionNotification.Find() == nil {
+		if ok, _, _ := procWTSRegisterSessionNotification.Call(hwnd, notifyForThisSession); ok != 0 {
+			wtsRegistered = true
+		}
+	}
 
 	done := make(chan struct{})
-	go rt.pollConfig(configPath, hwnd, done)
+	go rt.pollConfig(configPath, hwnd, done, rawWatchdog)
 
 	applog.Infof("Quick keymap: engine started")
 	var msg winMsg
@@ -617,6 +784,9 @@ func RunEngine(configPath string, taskMode bool) error {
 	close(done)
 	rt.shutdown()
 	activeRuntime = nil
+	if wtsRegistered {
+		procWTSUnRegisterSessionNotification.Call(hwnd)
+	}
 	procDestroyWindow.Call(hwnd)
 	applog.Infof("Quick keymap: engine stopped")
 	return nil

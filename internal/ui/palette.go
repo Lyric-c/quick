@@ -78,9 +78,10 @@ type App struct {
 	shownAt               time.Time
 	quitting              bool
 
-	localKeymap          *keymap.LocalEngine
-	keymapSyncScheduled  bool
-	keymapElevatePending bool
+	localKeymap             *keymap.LocalEngine
+	keymapSyncScheduled     bool
+	keymapWatchdogScheduled bool
+	keymapElevatePending    bool
 
 	fileCancel           context.CancelFunc
 	fileTimer            *time.Timer
@@ -208,6 +209,7 @@ func (a *App) Ready() {
 	a.refreshPrograms()
 	a.refreshServices(true)
 	a.syncKeymapEngine()
+	a.startKeymapWatchdog()
 
 	if !mygo.App.WasOpenedAtLogin() {
 		a.Show()
@@ -236,6 +238,7 @@ func (a *App) SetQuitting(v bool) {
 		a.stopLocalKeymapEngine()
 	} else {
 		a.syncKeymapEngine()
+		a.startKeymapWatchdog()
 	}
 }
 

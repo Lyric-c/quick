@@ -11,6 +11,7 @@ import (
 
 const (
 	keymapSyncDelay         = 500 * time.Millisecond
+	keymapWatchdogInterval  = 5 * time.Second
 	keymapTaskChangeTimeout = 60 * time.Second
 )
 
@@ -40,20 +41,42 @@ func (a *App) syncKeymapEngine() {
 	if !a.keyboard.Enabled {
 		return
 	}
-	if a.keyboard.CoverElevated && keymap.TaskInstalled() {
+	if a.keyboard.CoverElevated {
 		if keymap.EngineRunning() {
 			return
 		}
-		if err := keymap.StartTaskEngine(); err != nil {
-			applog.Warnf("start elevated keymap task: %v", err)
-		} else {
-			return
+		if keymap.TaskInstalled() {
+			if err := keymap.StartTaskEngine(); err != nil {
+				applog.Warnf("start elevated keymap task: %v", err)
+			} else {
+				return
+			}
 		}
+	} else if keymap.EngineRunning() {
+		return
 	}
-	if keymap.EngineRunning() || a.localKeymap != nil {
+	if a.localKeymap != nil {
 		return
 	}
 	a.startLocalKeymapEngine()
+}
+
+func (a *App) startKeymapWatchdog() {
+	if a.keymapWatchdogScheduled || a.panel == nil {
+		return
+	}
+	a.keymapWatchdogScheduled = true
+	panel := a.panel
+	time.AfterFunc(keymapWatchdogInterval, func() {
+		panel.Update(func() {
+			a.keymapWatchdogScheduled = false
+			if a.quitting {
+				return
+			}
+			a.syncKeymapEngine()
+			a.startKeymapWatchdog()
+		})
+	})
 }
 
 func (a *App) startLocalKeymapEngine() {
