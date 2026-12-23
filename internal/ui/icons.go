@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -18,7 +19,10 @@ import (
 	"quick/internal/winapi"
 )
 
-const maxIconCache = 256
+const (
+	maxIconCache       = 256
+	maxConcurrentIcons = 4
+)
 
 type iconEntry struct {
 	key string
@@ -31,6 +35,7 @@ type iconCache struct {
 	items    map[string]*list.Element
 	order    *list.List
 	inFlight map[string]bool
+	sem      chan struct{}
 }
 
 func newIconCache(maxEntries int) *iconCache {
@@ -39,6 +44,7 @@ func newIconCache(maxEntries int) *iconCache {
 		items:    make(map[string]*list.Element),
 		order:    list.New(),
 		inFlight: make(map[string]bool),
+		sem:      make(chan struct{}, maxConcurrentIcons),
 	}
 }
 
@@ -113,7 +119,12 @@ func (a *App) loadIconAsync(cacheKey string, fetch func() ([]byte, error), fallb
 	a.icons.mu.Unlock()
 
 	panel := a.panel
+	sem := a.icons.sem
 	go func() {
+		if sem != nil {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+		}
 		var (
 			data []byte
 			err  error
@@ -148,12 +159,43 @@ func (a *App) loadIconAsync(cacheKey string, fetch func() ([]byte, error), fallb
 	return nil
 }
 
+var (
+	userHomeOnce sync.Once
+	userHomeDir  string
+)
+
+func getUserHomeDir() string {
+	userHomeOnce.Do(func() {
+		if h, err := os.UserHomeDir(); err == nil {
+			userHomeDir = strings.ToLower(filepath.Clean(h))
+		}
+	})
+	return userHomeDir
+}
+
+func dirIconCacheKey(path string) string {
+	cleaned := strings.TrimRight(filepath.Clean(path), `\/`)
+	if len(cleaned) <= 2 || strings.HasSuffix(cleaned, ":") {
+		return "dir:" + strings.ToLower(path)
+	}
+	lower := strings.ToLower(cleaned)
+	home := getUserHomeDir()
+	if home != "" && (lower == home || strings.ToLower(filepath.Dir(cleaned)) == home) {
+		return "dir:" + lower
+	}
+	switch strings.ToLower(filepath.Base(cleaned)) {
+	case "desktop", "downloads", "documents", "music", "pictures", "videos", "onedrive":
+		return "dir:" + lower
+	}
+	return "dir:generic"
+}
+
 func (a *App) programIcon(path string) *mui.Bitmap {
 	if path == "" || a.panel == nil {
 		return nil
 	}
 	px := a.displayIconPx()
-	return a.loadIconAsync("prog:"+path, func() ([]byte, error) {
+	return a.loadIconAsync("prog:"+strings.ToLower(path), func() ([]byte, error) {
 		return mygo.Shell.FileIcon(path, px)
 	}, nil)
 }
@@ -164,7 +206,7 @@ func (a *App) fileResultIcon(res launcher.Result) *mui.Bitmap {
 	}
 	px := a.displayIconPx()
 	if res.IsDir {
-		cacheKey := "dir:" + strings.ToLower(res.Path)
+		cacheKey := dirIconCacheKey(res.Path)
 		return a.loadIconAsync(
 			cacheKey,
 			func() ([]byte, error) { return winapi.ExtractShellIconPNG(res.Path, true) },
@@ -174,15 +216,9 @@ func (a *App) fileResultIcon(res launcher.Result) *mui.Bitmap {
 
 	ext := strings.ToLower(filepath.Ext(res.Path))
 	switch ext {
-	case ".exe", ".lnk", ".ico", ".url":
+	case ".exe", ".lnk", ".ico", ".url", "":
 		return a.loadIconAsync(
-			"file:"+res.Path,
-			func() ([]byte, error) { return winapi.ExtractShellIconPNG(res.Path, false) },
-			func() ([]byte, error) { return mygo.Shell.FileIcon(res.Path, px) },
-		)
-	case "":
-		return a.loadIconAsync(
-			"file:"+res.Path,
+			"file:"+strings.ToLower(res.Path),
 			func() ([]byte, error) { return winapi.ExtractShellIconPNG(res.Path, false) },
 			func() ([]byte, error) { return mygo.Shell.FileIcon(res.Path, px) },
 		)
