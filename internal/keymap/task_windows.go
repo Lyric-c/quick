@@ -26,9 +26,24 @@ type LocalEngine struct {
 // Done reports when the engine process exits.
 func (e *LocalEngine) Done() <-chan struct{} { return e.done }
 
-// Stop terminates the engine process.
+// Stop asks the engine to release active keys and exit gracefully,
+// falling back to Kill if it does not terminate in time.
 func (e *LocalEngine) Stop() {
-	if e != nil && e.cmd != nil && e.cmd.Process != nil {
+	if e == nil || e.cmd == nil || e.cmd.Process == nil {
+		return
+	}
+	select {
+	case <-e.done:
+		return
+	default:
+	}
+	ShutdownRunningEngine()
+	timer := time.NewTimer(250 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-e.done:
+		return
+	case <-timer.C:
 		_ = e.cmd.Process.Kill()
 	}
 }

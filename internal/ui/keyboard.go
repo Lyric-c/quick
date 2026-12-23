@@ -117,6 +117,7 @@ func (a *App) stopLocalKeymapEngine() {
 	if a.localKeymap != nil {
 		a.localKeymap.Stop()
 		a.localKeymap = nil
+		return
 	}
 	keymap.ShutdownRunningEngine()
 }

@@ -187,8 +187,10 @@ var (
 	activeSkipElevated bool // elevated engine with cover_elevated=false: skip elevated foreground windows
 	fgSkipActive       bool // currently skipping an elevated foreground window (state was reset)
 	fgCacheHwnd        uintptr
+	fgCachePID         uint32
 	fgCacheElevated    bool
-	fgCacheAt          time.Time
+	scanCodeCache      [256]uint16
+	scanCodeCached     [256]bool
 )
 
 var (
@@ -231,6 +233,28 @@ func isExtendedVK(vk uint16) bool {
 	return false
 }
 
+func lookupScanCode(vk uint16) uint16 {
+	if vk >= 256 {
+		scan, _, _ := procMapVirtualKeyW.Call(uintptr(vk), mapvkToVsc)
+		return uint16(scan)
+	}
+	if scanCodeCached[vk] {
+		return scanCodeCache[vk]
+	}
+	scan, _, _ := procMapVirtualKeyW.Call(uintptr(vk), mapvkToVsc)
+	sc := uint16(scan)
+	scanCodeCache[vk] = sc
+	scanCodeCached[vk] = true
+	return sc
+}
+
+func resetHookCaches() {
+	fgCacheHwnd = 0
+	fgCachePID = 0
+	fgCacheElevated = false
+	scanCodeCached = [256]bool{}
+}
+
 func injectResult(res *Result) {
 	if res == nil || res.OutputCount <= 0 {
 		return
@@ -246,9 +270,9 @@ func injectResult(res *Result) {
 		if !out.Down {
 			flags |= keyEventfKeyUp
 		}
-		var scan uintptr
+		var scan uint16
 		if out.VK != DummyVK {
-			scan, _, _ = procMapVirtualKeyW.Call(uintptr(out.VK), mapvkToVsc)
+			scan = lookupScanCode(out.VK)
 			if isExtendedVK(out.VK) {
 				flags |= keyEventfExtendedKey
 			}
@@ -257,7 +281,7 @@ func injectResult(res *Result) {
 			typ: inputKeyboard,
 			ki: keyboardInput{
 				wVK:         out.VK,
-				wScan:       uint16(scan),
+				wScan:       scan,
 				dwFlags:     flags,
 				dwExtraInfo: keymapExtraInfo,
 			},
@@ -271,9 +295,11 @@ func injectResult(res *Result) {
 }
 
 func seedModifiers(e *Engine) {
+	// Seed only left/right specific virtual keys; WH_KEYBOARD_LL delivers
+	// those exact VKs, so seeding generic VK_MENU/VK_CONTROL/VK_SHIFT would
+	// leave them stuck down after the physical key is released.
 	candidates := []uint16{
 		vkLMenu, vkRMenu, vkLCtrl, vkRCtrl, vkLShift, vkRShift, vkWin, vkRWin,
-		vkAlt, vkCtrl, vkShift,
 	}
 	for _, raw := range candidates {
 		r, _, _ := procGetAsyncKeyState.Call(uintptr(raw))
@@ -382,16 +408,16 @@ func foregroundIsElevated() bool {
 	if hwnd == 0 {
 		return false
 	}
-	if fgCacheHwnd == hwnd && time.Since(fgCacheAt) < time.Second {
-		return fgCacheElevated
-	}
 	var pid uint32
 	procGetWindowThreadProcessID.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
 	runtime.KeepAlive(&pid)
+	if fgCacheHwnd == hwnd && fgCachePID == pid {
+		return fgCacheElevated
+	}
 	elevated := processIsElevated(pid)
 	fgCacheHwnd = hwnd
+	fgCachePID = pid
 	fgCacheElevated = elevated
-	fgCacheAt = time.Now()
 	return elevated
 }
 
@@ -459,7 +485,7 @@ func (rt *engineRuntime) rehook() {
 	seedModifiers(rt.engine)
 	activeSkipElevated = rt.skipElevated
 	fgSkipActive = false
-	fgCacheHwnd = 0
+	resetHookCaches()
 	rt.installHook()
 	applog.Debugf("Quick keymap: keyboard hook re-registered")
 }
@@ -499,7 +525,7 @@ func (rt *engineRuntime) shutdown() {
 	}
 	activeSkipElevated = false
 	fgSkipActive = false
-	fgCacheHwnd = 0
+	resetHookCaches()
 }
 
 // applyConfig releases any active remap state and applies cfg. It returns true
@@ -518,7 +544,7 @@ func (rt *engineRuntime) applyConfig(cfg *runtimeConfig) bool {
 	}
 	activeSkipElevated = false
 	fgSkipActive = false
-	fgCacheHwnd = 0
+	resetHookCaches()
 	if rt.taskMode && (cfg == nil || !cfg.enabled || !cfg.coverElevated) {
 		applog.Infof("Quick keymap: task engine exiting (enabled=%v cover_elevated=%v)",
 			cfg != nil && cfg.enabled, cfg != nil && cfg.coverElevated)
