@@ -76,8 +76,8 @@ type App struct {
 	iconPx                int
 	lastHeight            int
 	shownAt               time.Time
-	quitting                bool
-	quitShutdownDone        bool
+	quitting              bool
+	quitShutdownDone      bool
 
 	localKeymap             *keymap.LocalEngine
 	keymapSyncScheduled     bool
