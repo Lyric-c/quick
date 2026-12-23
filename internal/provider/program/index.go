@@ -52,10 +52,50 @@ type mruSnapshot struct {
 	counts map[string]int
 }
 
+type indexedEntry struct {
+	entry     Entry
+	lowerPath string
+	lowerName string
+	baseName  string
+	fileBase  string
+	srcBonus  int
+	extBonus  int
+	badge     string
+	resultID  string
+}
+
+func buildIndexedEntries(items []Entry) []indexedEntry {
+	out := make([]indexedEntry, len(items))
+	for i, e := range items {
+		lowerPath := strings.ToLower(e.Path)
+		lowerName := strings.ToLower(e.Name)
+		baseName := strings.TrimSuffix(e.Name, e.Ext)
+		fileBase := ""
+		if !e.IsUWP {
+			fb := baseNameWithoutExt(e.Path)
+			if fb != "" && !strings.EqualFold(fb, baseName) {
+				fileBase = fb
+			}
+		}
+		out[i] = indexedEntry{
+			entry:     e,
+			lowerPath: lowerPath,
+			lowerName: lowerName,
+			baseName:  baseName,
+			fileBase:  fileBase,
+			srcBonus:  sourceBonus(e.Source),
+			extBonus:  extBonus(e.Ext),
+			badge:     sourceBadge(e),
+			resultID:  "prog:" + lowerPath + "|" + lowerName,
+		}
+	}
+	return out
+}
+
 // Index caches discovered programs and serves concurrent searches.
 type Index struct {
 	mu            sync.RWMutex
-	entries       []Entry
+	entries       []indexedEntry
 	loading       bool
 	lastRefreshed time.Time
 	fetchUWP      InstalledAppProvider
@@ -185,8 +225,9 @@ func (idx *Index) NeedsRefresh(ttl time.Duration) bool {
 // Refresh scans all configured program sources synchronously and updates the cache.
 func (idx *Index) Refresh() int {
 	items := collectAllPrograms(idx.fetchUWP)
+	indexed := buildIndexedEntries(items)
 	idx.mu.Lock()
-	idx.entries = items
+	idx.entries = indexed
 	idx.loading = false
 	idx.lastRefreshed = time.Now()
 	idx.mu.Unlock()
@@ -220,8 +261,9 @@ func (idx *Index) Loading() bool {
 
 // SetEntries replaces the cached entries (primarily for testing).
 func (idx *Index) SetEntries(items []Entry) {
+	indexed := buildIndexedEntries(items)
 	idx.mu.Lock()
-	idx.entries = slices.Clone(items)
+	idx.entries = indexed
 	idx.loading = false
 	idx.mu.Unlock()
 }
@@ -243,30 +285,30 @@ func (idx *Index) Search(query string, limit int) []launcher.Result {
 	idx.mu.RUnlock()
 
 	type scored struct {
-		entry Entry
+		item  indexedEntry
 		score int
 	}
 
 	matches := make([]scored, 0, min(len(items), 64))
-	for _, e := range items {
-		s, ok := scoreEntry(e, prepared)
+	for _, ie := range items {
+		s, ok := scoreIndexedEntry(ie, prepared)
 		if !ok {
 			continue
 		}
-		if cnt := mru[strings.ToLower(e.Path)]; cnt > 0 {
+		if cnt := mru[ie.lowerPath]; cnt > 0 {
 			s += min(cnt*25, 125)
 		}
-		matches = append(matches, scored{entry: e, score: s})
+		matches = append(matches, scored{item: ie, score: s})
 	}
 
 	slices.SortStableFunc(matches, func(a, b scored) int {
 		if c := cmp.Compare(b.score, a.score); c != 0 {
 			return c
 		}
-		if c := cmp.Compare(a.entry.Order, b.entry.Order); c != 0 {
+		if c := cmp.Compare(a.item.entry.Order, b.item.entry.Order); c != 0 {
 			return c
 		}
-		return cmp.Compare(strings.ToLower(a.entry.Name), strings.ToLower(b.entry.Name))
+		return cmp.Compare(a.item.lowerName, b.item.lowerName)
 	})
 
 	if limit > 0 && len(matches) > limit {
@@ -275,17 +317,17 @@ func (idx *Index) Search(query string, limit int) []launcher.Result {
 
 	results := make([]launcher.Result, 0, len(matches))
 	for _, m := range matches {
-		e := m.entry
+		e := m.item.entry
 		subtitle := e.Path
 		if e.IsUWP {
 			subtitle = "Microsoft Store / Windows App"
 		}
 		results = append(results, launcher.Result{
-			ID:       "prog:" + strings.ToLower(e.Path) + "|" + strings.ToLower(e.Name),
+			ID:       m.item.resultID,
 			Kind:     launcher.KindProgram,
 			Title:    e.Name,
 			Subtitle: subtitle,
-			Badge:    sourceBadge(e),
+			Badge:    m.item.badge,
 			Path:     e.Path,
 			IsUWP:    e.IsUWP,
 			Score:    m.score,
@@ -295,21 +337,17 @@ func (idx *Index) Search(query string, limit int) []launcher.Result {
 	return results
 }
 
-func scoreEntry(e Entry, query search.PreparedQuery) (int, bool) {
-	base := strings.TrimSuffix(e.Name, e.Ext)
-	if s, ok := query.ScorePinyin(base); ok {
-		return s + sourceBonus(e.Source) + extBonus(e.Ext), true
+func scoreIndexedEntry(ie indexedEntry, query search.PreparedQuery) (int, bool) {
+	if s, ok := query.ScorePinyin(ie.baseName); ok {
+		return s + ie.srcBonus + ie.extBonus, true
 	}
-	if s, ok := query.ScorePinyin(e.Name); ok {
-		return s - 10 + sourceBonus(e.Source) + extBonus(e.Ext), true
+	if s, ok := query.ScorePinyin(ie.entry.Name); ok {
+		return s - 10 + ie.srcBonus + ie.extBonus, true
 	}
 	// Allow matching executable filename in full path for Start Menu shortcuts or App Paths.
-	if !e.IsUWP {
-		fileBase := baseNameWithoutExt(e.Path)
-		if fileBase != "" && !strings.EqualFold(fileBase, base) {
-			if s, ok := query.ScorePinyin(fileBase); ok {
-				return s - 30 + sourceBonus(e.Source), true
-			}
+	if ie.fileBase != "" {
+		if s, ok := query.ScorePinyin(ie.fileBase); ok {
+			return s - 30 + ie.srcBonus, true
 		}
 	}
 	return 0, false
