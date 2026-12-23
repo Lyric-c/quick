@@ -191,8 +191,8 @@ func FilterServices(items []Info, term string, limit int) []launcher.Result {
 
 		score := 0
 		if f.Keyword != "" {
-			sName, okName := keywordQuery.Score(svc.Name)
-			sDisp, okDisp := keywordQuery.Score(svc.DisplayName)
+			sName, okName := keywordQuery.ScorePinyin(svc.Name)
+			sDisp, okDisp := keywordQuery.ScorePinyin(svc.DisplayName)
 			if !okName && !okDisp {
 				continue
 			}

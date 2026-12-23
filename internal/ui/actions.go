@@ -211,7 +211,7 @@ func (a *App) runServiceControl(res launcher.Result, op service.Operation, force
 		}
 		finish := func() {
 			a.recordServiceOperation(name, state, err)
-			if err == nil {
+			if err == nil && state != "" {
 				a.refreshServices(true)
 			}
 			a.notifyServiceResult(display, name, op, state, err)

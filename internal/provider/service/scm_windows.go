@@ -8,11 +8,20 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"quick/internal/winapi"
+)
+
+const startTypeCacheTTL = 5 * time.Minute
+
+var (
+	startTypeCacheMu sync.Mutex
+	startTypeCache   map[string]string
+	startTypeCacheAt time.Time
 )
 
 // alignedBuffer allocates a zeroed, 16-byte aligned buffer on the heap of at least minBytes.
@@ -79,13 +88,36 @@ func ListServices() ([]Info, error) {
 		}
 	}
 
+	startTypeCacheMu.Lock()
+	var cached map[string]string
+	if startTypeCache != nil && time.Since(startTypeCacheAt) < startTypeCacheTTL {
+		cached = startTypeCache
+	}
+	startTypeCacheMu.Unlock()
+
+	fresh := make(map[string]string, len(out))
 	cfgBacking, cfgPtr, cfgBytes := alignedBuffer(8192)
 	for i := range out {
+		if cached != nil {
+			if st, ok := cached[out[i].Name]; ok && st != "unknown" {
+				out[i].StartType = st
+				fresh[out[i].Name] = st
+				continue
+			}
+		}
 		st, newBacking, newPtr, newBytes := queryStartType(scm, out[i].Name, cfgBacking, cfgPtr, cfgBytes)
 		cfgBacking, cfgPtr, cfgBytes = newBacking, newPtr, newBytes
 		out[i].StartType = st
+		fresh[out[i].Name] = st
 	}
 	runtime.KeepAlive(cfgBacking)
+
+	startTypeCacheMu.Lock()
+	if cached == nil {
+		startTypeCacheAt = time.Now()
+	}
+	startTypeCache = fresh
+	startTypeCacheMu.Unlock()
 	return out, nil
 }
 

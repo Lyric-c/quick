@@ -55,4 +55,14 @@ func TestFilterServices(t *testing.T) {
 	if len(running[0].Actions) != 3 || running[0].Actions[1].ID != launcher.ActionRestart {
 		t.Errorf("running service actions = %+v, want Stop + Restart + Services", running[0].Actions)
 	}
+
+	zhItems := []Info{
+		{Name: "Spooler", DisplayName: "打印后台处理程序", State: "running", StartType: "automatic"},
+	}
+	if got := FilterServices(zhItems, "dayin", 10); len(got) != 1 || got[0].ServiceName != "Spooler" {
+		t.Fatalf("pinyin keyword dayin got %+v, want Spooler", got)
+	}
+	if got := FilterServices(zhItems, "dy", 10); len(got) != 1 || got[0].ServiceName != "Spooler" {
+		t.Fatalf("pinyin initials dy got %+v, want Spooler", got)
+	}
 }
