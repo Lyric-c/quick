@@ -151,6 +151,7 @@ type Strings struct {
 	TrayLangEN                      string
 	TrayQuit                        string
 	StatusConfigReloaded            string
+	StatusConfigInvalidFmt          string
 	StatusKeyboardOn                string
 	StatusKeyboardOff               string
 	DialogErrTitle                  string
@@ -288,6 +289,7 @@ var zhStrings = Strings{
 	TrayLangEN:                      "English",
 	TrayQuit:                        "退出",
 	StatusConfigReloaded:            "配置已重新加载",
+	StatusConfigInvalidFmt:          "配置解析失败，已使用默认配置：%s",
 	StatusKeyboardOn:                "键盘重映射已开启",
 	StatusKeyboardOff:               "键盘重映射已关闭",
 	DialogErrTitle:                  "Quick 启动错误",
@@ -425,6 +427,7 @@ var enStrings = Strings{
 	TrayLangEN:                      "English",
 	TrayQuit:                        "Quit",
 	StatusConfigReloaded:            "Configuration reloaded",
+	StatusConfigInvalidFmt:          "Config parse failed, using defaults: %s",
 	StatusKeyboardOn:                "Keyboard remapping enabled",
 	StatusKeyboardOff:               "Keyboard remapping disabled",
 	DialogErrTitle:                  "Quick Startup Error",

@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo"
 	"quick/internal/applog"
 	"quick/internal/config"
@@ -140,7 +142,7 @@ func (a *App) updateTrayMenu() {
 
 // ReloadConfig reloads quick.json, updates language/log level/prefixes/hotkeys, and refreshes the UI.
 func (a *App) ReloadConfig() {
-	cfg := config.EnsureFile()
+	cfg, parseErr := config.EnsureFileWithError()
 	a.lang = i18n.Normalize(cfg.Language)
 	a.logLevel = applog.NormalizeLevel(cfg.LogLevel)
 	applog.SetLevelString(a.logLevel)
@@ -154,14 +156,24 @@ func (a *App) ReloadConfig() {
 	}
 	a.updateTrayMenu()
 	a.filter()
-	if warnings := config.CheckPrefixConflicts(cfg.Prefixes); len(warnings) > 0 {
+	if parseErr != nil {
+		msg := fmt.Sprintf(a.tr().StatusConfigInvalidFmt, parseErr.Error())
+		a.statusMsg = msg
+		a.notifyInfo("config-reload", "Quick", msg)
+	} else if warnings := config.CheckPrefixConflicts(cfg.Prefixes); len(warnings) > 0 {
 		a.statusMsg = warnings[0]
+		a.notifyInfo("config-reload", "Quick", warnings[0])
 	} else {
-		a.statusMsg = a.tr().StatusConfigReloaded
+		a.reportTrayStatus("config-reload", a.tr().StatusConfigReloaded)
 	}
+	a.syncWindowHeight()
 	applog.Infof("Quick: configuration reloaded (lang=%s, log_level=%s)", a.lang, a.logLevel)
 	if a.panel != nil {
 		a.panel.Update(func() {})
+	}
+	if !a.keyboard.Enabled {
+		a.stopLocalKeymapEngine()
+		return
 	}
 	a.syncKeymapEngine()
 }

@@ -103,15 +103,15 @@ func TestInvalidConfigBacksUpBeforeOverwrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, needsWrite := loadFile(cfgPath)
-	if needsWrite {
-		t.Errorf("invalid config should not trigger automatic overwrite during loadFile")
+	cfg, parseErr := ensureFileWithError(cfgPath)
+	if parseErr == nil {
+		t.Errorf("ensureFileWithError should report parse error for invalid config")
 	}
 	if cfg.Language != "zh" || cfg.Prefixes != DefaultPrefixes() {
 		t.Fatalf("invalid config should yield defaults, got %+v", cfg)
 	}
 	if got, _ := os.ReadFile(cfgPath); !bytes.Equal(got, bad) {
-		t.Fatalf("loadFile unexpectedly modified the invalid config file")
+		t.Fatalf("ensureFileWithError unexpectedly modified the invalid config file")
 	}
 
 	if err := saveFile(cfgPath, Default()); err != nil {

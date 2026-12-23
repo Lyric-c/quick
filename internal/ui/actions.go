@@ -284,21 +284,35 @@ func (a *App) notifyServiceResult(display, name string, op service.Operation, fi
 	}
 }
 
-func (a *App) notifyFailure(title string, err error) {
-	if err == nil || !mygo.NotificationsSupported() {
+func (a *App) notifyInfo(id, title, body string) {
+	if !mygo.NotificationsSupported() {
 		return
 	}
 	if strings.TrimSpace(title) == "" {
 		title = "Quick"
 	}
 	n := mygo.NewNotification(mygo.NotificationOptions{
-		ID:    "fail:" + title,
+		ID:    id,
 		Title: title,
-		Body:  fmt.Sprintf(a.tr().NotifyActionFailFmt, err.Error()),
+		Body:  body,
 	})
 	if showErr := n.Show(); showErr != nil {
-		applog.Warnf("show failure notification: %v", showErr)
+		applog.Warnf("show notification %q: %v", id, showErr)
 	}
+}
+
+func (a *App) reportTrayStatus(id, msg string) {
+	a.statusMsg = msg
+	if a.panel == nil || !a.panel.IsVisible() {
+		a.notifyInfo(id, "Quick", msg)
+	}
+}
+
+func (a *App) notifyFailure(title string, err error) {
+	if err == nil {
+		return
+	}
+	a.notifyInfo("fail:"+title, title, fmt.Sprintf(a.tr().NotifyActionFailFmt, err.Error()))
 }
 
 func localizedAction(tr i18n.Strings, res launcher.Result, act launcher.ActionButton) (label, tip string) {

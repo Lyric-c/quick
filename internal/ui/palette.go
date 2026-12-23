@@ -514,7 +514,11 @@ func (a *App) syncWindowHeight() {
 		return
 	}
 	target := searchBarHeight
-	if a.parsed.Mode != launcher.ModeBlank {
+	if a.parsed.Mode == launcher.ModeBlank {
+		if a.statusMsg != "" {
+			target = searchBarHeight + footerHeight + 1
+		}
+	} else {
 		if len(a.results) == 0 {
 			target = searchBarHeight + emptyBodyHeight + footerHeight + 2
 		} else {
@@ -551,6 +555,10 @@ func (a *App) view(c *mui.Context) {
 	mui.Column(c).Fill().Children(func() {
 		a.buildSearchBar(c)
 		if a.parsed.Mode == launcher.ModeBlank {
+			if a.statusMsg != "" {
+				mui.Divider(c)
+				a.buildFooter(c)
+			}
 			return
 		}
 		mui.Divider(c)

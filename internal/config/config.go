@@ -231,15 +231,28 @@ func LoadFrom(path string) Config {
 // EnsureFile creates quick.json with defaults if missing, or backfills missing sections
 // (such as prefixes, hotkeys, or log_level) on an older config file.
 func EnsureFile() Config {
-	cfg := ensureFile(Path(fileName))
-	for _, w := range CheckPrefixConflicts(cfg.Prefixes) {
-		applog.Warnf("%s", w)
-	}
+	cfg, _ := EnsureFileWithError()
 	return cfg
 }
 
+// EnsureFileWithError behaves like EnsureFile and also returns any JSON parse
+// error encountered while reading an existing quick.json (in which case default
+// settings are returned without modifying the file on disk).
+func EnsureFileWithError() (Config, error) {
+	cfg, err := ensureFileWithError(Path(fileName))
+	for _, w := range CheckPrefixConflicts(cfg.Prefixes) {
+		applog.Warnf("%s", w)
+	}
+	return cfg, err
+}
+
 func ensureFile(path string) Config {
-	cfg, needsWrite := loadFile(path)
+	cfg, _ := ensureFileWithError(path)
+	return cfg
+}
+
+func ensureFileWithError(path string) (Config, error) {
+	cfg, needsWrite, parseErr := loadFileWithError(path)
 	if needsWrite {
 		if err := saveFile(path, cfg); err != nil {
 			applog.Errorf("save config %s: %v", path, err)
@@ -247,19 +260,24 @@ func ensureFile(path string) Config {
 			applog.Infof("Quick: initialized/upgraded config %s (version=%d)", path, cfg.Version)
 		}
 	}
-	return cfg
+	return cfg, parseErr
 }
 
 func loadFile(path string) (Config, bool) {
+	cfg, needsWrite, _ := loadFileWithError(path)
+	return cfg, needsWrite
+}
+
+func loadFileWithError(path string) (Config, bool, error) {
 	cfg := Default()
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return cfg, os.IsNotExist(err)
+		return cfg, os.IsNotExist(err), nil
 	}
 	var rawMap map[string]json.RawMessage
 	if err := json.Unmarshal(data, &rawMap); err != nil {
 		applog.Warnf("parse config %s: %v; using defaults", path, err)
-		return cfg, false
+		return cfg, false, err
 	}
 
 	parsed := Default()
@@ -267,7 +285,7 @@ func loadFile(path string) (Config, bool) {
 	parsed.Version = 0
 	if err := json.Unmarshal(data, &parsed); err != nil {
 		applog.Warnf("parse config %s: %v; using defaults", path, err)
-		return cfg, false
+		return cfg, false, err
 	}
 	if parsed.Language == "en" || parsed.Language == "zh" {
 		cfg.Language = parsed.Language
@@ -295,7 +313,7 @@ func loadFile(path string) (Config, bool) {
 			needsUpgrade = true
 		}
 	}
-	return cfg, needsUpgrade
+	return cfg, needsUpgrade, nil
 }
 
 func hasAllKeys(m map[string]json.RawMessage, keys ...string) bool {

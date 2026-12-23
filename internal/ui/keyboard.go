@@ -177,12 +177,13 @@ func (a *App) toggleKeyboardEnabled() {
 	a.saveConfig()
 	a.updateTrayMenu()
 	if a.keyboard.Enabled {
-		a.statusMsg = a.tr().StatusKeyboardOn
+		a.reportTrayStatus("keymap-toggle", a.tr().StatusKeyboardOn)
 		a.syncKeymapEngine()
 	} else {
 		a.stopLocalKeymapEngine()
-		a.statusMsg = a.tr().StatusKeyboardOff
+		a.reportTrayStatus("keymap-toggle", a.tr().StatusKeyboardOff)
 	}
+	a.syncWindowHeight()
 	if a.panel != nil {
 		a.panel.Update(func() {})
 	}
