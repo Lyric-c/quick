@@ -608,7 +608,7 @@ func defaultSubdirs(winPath string) []string {
 	if err != nil {
 		return nil
 	}
-	const maxScan = 500
+	const maxScan = 5000
 	var out []string
 	for _, e := range entries {
 		if !e.IsDir() {

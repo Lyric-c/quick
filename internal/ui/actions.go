@@ -121,7 +121,9 @@ func (a *App) executeFolderAction(res launcher.Result, action launcher.ActionID)
 			a.notifyFailure(res.Title, err)
 			return
 		}
-		a.folders.Record(res.Path)
+		if res.Badge != "missing" {
+			a.folders.Record(res.Path)
+		}
 	case launcher.ActionCopyPath:
 		mygo.Clipboard.WriteText(res.Path)
 		a.hide()
