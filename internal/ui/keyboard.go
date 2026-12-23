@@ -41,24 +41,55 @@ func (a *App) syncKeymapEngine() {
 	if !a.keyboard.Enabled {
 		return
 	}
+	if keymap.EngineRunning() {
+		return
+	}
 	if a.keyboard.CoverElevated {
-		if keymap.EngineRunning() {
-			return
-		}
-		if keymap.TaskInstalled() {
-			if err := keymap.StartTaskEngine(); err != nil {
-				applog.Warnf("start elevated keymap task: %v", err)
-			} else {
-				return
-			}
-		}
-	} else if keymap.EngineRunning() {
+		a.syncElevatedKeymapAsync()
 		return
 	}
 	if a.localKeymap != nil {
 		return
 	}
 	a.startLocalKeymapEngine()
+}
+
+func (a *App) syncElevatedKeymapAsync() {
+	if a.keymapTaskCheckPending {
+		return
+	}
+	a.keymapTaskCheckPending = true
+	panel := a.panel
+	go func() {
+		installed := keymap.TaskInstalled()
+		var startErr error
+		if installed {
+			startErr = keymap.StartTaskEngine()
+		}
+		finish := func() {
+			a.keymapTaskCheckPending = false
+			if a.quitting || a.keymapElevatePending || !a.keyboard.Enabled {
+				return
+			}
+			if keymap.EngineRunning() {
+				return
+			}
+			if installed && startErr == nil {
+				return
+			}
+			if startErr != nil {
+				applog.Warnf("start elevated keymap task: %v", startErr)
+			}
+			if a.localKeymap == nil {
+				a.startLocalKeymapEngine()
+			}
+		}
+		if panel != nil {
+			panel.Update(finish)
+		} else {
+			finish()
+		}
+	}()
 }
 
 func (a *App) startKeymapWatchdog() {

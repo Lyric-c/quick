@@ -82,6 +82,7 @@ type App struct {
 	keymapSyncScheduled     bool
 	keymapWatchdogScheduled bool
 	keymapElevatePending    bool
+	keymapTaskCheckPending  bool
 
 	fileCancel           context.CancelFunc
 	fileTimer            *time.Timer
