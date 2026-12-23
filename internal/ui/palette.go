@@ -76,7 +76,8 @@ type App struct {
 	iconPx                int
 	lastHeight            int
 	shownAt               time.Time
-	quitting              bool
+	quitting                bool
+	quitShutdownDone        bool
 
 	localKeymap             *keymap.LocalEngine
 	keymapSyncScheduled     bool
@@ -158,7 +159,10 @@ func (a *App) SetLanguage(lang i18n.Lang) {
 
 // SaveState persists in-memory folder history and program MRU weights on graceful exit.
 func (a *App) SaveState() {
-	a.stopLocalKeymapEngine()
+	if !a.quitShutdownDone {
+		a.stopLocalKeymapEngine()
+		a.quitShutdownDone = true
+	}
 	if a.folders != nil {
 		if err := a.folders.Save(); err != nil {
 			applog.Errorf("save folder history: %v", err)
@@ -236,8 +240,12 @@ func (a *App) registerHotkeys() {
 func (a *App) SetQuitting(v bool) {
 	a.quitting = v
 	if v {
-		a.stopLocalKeymapEngine()
+		if !a.quitShutdownDone {
+			a.stopLocalKeymapEngine()
+			a.quitShutdownDone = true
+		}
 	} else {
+		a.quitShutdownDone = false
 		a.syncKeymapEngine()
 		a.startKeymapWatchdog()
 	}
