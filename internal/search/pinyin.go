@@ -35,6 +35,10 @@ func PinyinKeys(s string) []string {
 	if !containsNonASCII(s) {
 		return []string{s}
 	}
+	return pinyinKeysNonASCII(s)
+}
+
+func pinyinKeysNonASCII(s string) []string {
 	pinyinCache.mu.Lock()
 	if v, ok := pinyinCache.m[s]; ok {
 		pinyinCache.mu.Unlock()
@@ -71,7 +75,14 @@ func PinyinKeys(s string) []string {
 	}
 	pinyinCache.mu.Lock()
 	if len(pinyinCache.m) >= pinyinCacheMax {
-		pinyinCache.m = make(map[string][]string)
+		// Evict roughly half the cache instead of wiping all entries at once.
+		target := pinyinCacheMax / 2
+		for k := range pinyinCache.m {
+			if len(pinyinCache.m) <= target {
+				break
+			}
+			delete(pinyinCache.m, k)
+		}
 	}
 	pinyinCache.m[s] = out
 	pinyinCache.mu.Unlock()
@@ -93,7 +104,7 @@ func (q PreparedQuery) ScorePinyin(s string) (int, bool) {
 	}
 	best := 0
 	ok := false
-	for _, key := range PinyinKeys(s) {
+	for _, key := range pinyinKeysNonASCII(s) {
 		if sc, matched := q.Score(key); matched {
 			if !ok || sc > best {
 				best = sc

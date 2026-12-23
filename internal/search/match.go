@@ -86,6 +86,15 @@ var scoreScratchPool = sync.Pool{
 }
 
 func scoreFzfTerm(orig string, qRunes []rune) (int, bool) {
+	m := len(qRunes)
+	if m == 0 {
+		return 0, true
+	}
+	// Every rune occupies at least 1 byte, so reject impossible candidates before decoding.
+	if len(orig) < m {
+		return 0, false
+	}
+
 	sc := scoreScratchPool.Get().(*scoreScratch)
 	defer scoreScratchPool.Put(sc)
 
@@ -95,21 +104,26 @@ func scoreFzfTerm(orig string, qRunes []rune) (int, bool) {
 	}
 	sc.origRunes = origRunes
 	n := len(origRunes)
-	m := len(qRunes)
-	if m == 0 {
-		return 0, true
-	}
 	if m > n {
 		return 0, false
 	}
 
+	// Cap DP length on extremely long strings to keep O(m*n) bounded.
+	nDP := n
+	if nDP > 512 {
+		nDP = 512
+	}
+	if m > nDP {
+		return 0, false
+	}
+
 	candRunes := sc.candRunes[:0]
-	for _, r := range origRunes {
+	for _, r := range origRunes[:nDP] {
 		candRunes = append(candRunes, unicode.ToLower(r))
 	}
 	sc.candRunes = candRunes
 
-	// Fast subsequence pre-check before DP.
+	// Fast subsequence pre-check over the same window DP scans.
 	if !isSubsequence(candRunes, qRunes) {
 		return 0, false
 	}
@@ -120,12 +134,6 @@ func scoreFzfTerm(orig string, qRunes []rune) (int, bool) {
 		extra = 500
 	} else if n > m && runesEqual(candRunes[:m], qRunes) {
 		extra = 250 - min(n-m, 80)
-	}
-
-	// Cap DP length on extremely long strings to keep O(m*n) bounded.
-	nDP := n
-	if nDP > 512 {
-		nDP = 512
 	}
 
 	// Compute position bonuses for candidate runes.
