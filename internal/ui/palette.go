@@ -37,6 +37,7 @@ const (
 )
 
 var (
+	windowSVG  = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg>`))
 	searchSVG  = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`))
 	serviceSVG = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`))
 	folderSVG  = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`))
@@ -59,6 +60,7 @@ type App struct {
 	programs *program.Index
 	services *service.Index
 	folders  *folder.History
+	windows  *windowSnapshot
 
 	query                 string
 	prevQuery             string
@@ -98,6 +100,7 @@ func toLauncherPrefixes(p config.Prefixes) launcher.Prefixes {
 		File:    norm.File,
 		Folder:  norm.Folder,
 		Service: norm.Service,
+		Window:  norm.Window,
 		Program: norm.Program,
 		Help:    norm.Help,
 	}
@@ -159,7 +162,8 @@ func (a *App) SetLanguage(lang i18n.Lang) {
 
 // SaveState persists in-memory folder history and program MRU weights on graceful exit.
 func (a *App) SaveState() {
-	if !a.quitShutdownDone {
+	a.windows = nil
+		if !a.quitShutdownDone {
 		a.stopLocalKeymapEngine()
 		a.quitShutdownDone = true
 	}
@@ -240,6 +244,7 @@ func (a *App) registerHotkeys() {
 func (a *App) SetQuitting(v bool) {
 	a.quitting = v
 	if v {
+		a.windows = nil
 		if !a.quitShutdownDone {
 			a.stopLocalKeymapEngine()
 			a.quitShutdownDone = true
@@ -253,6 +258,7 @@ func (a *App) SetQuitting(v bool) {
 
 // Show displays the launcher centered horizontally near the upper fourth of the active monitor.
 func (a *App) Show() {
+	a.windows = nil
 	a.shownAt = time.Now()
 	a.iconPx = computeDisplayIconPx()
 	a.query = ""
@@ -283,6 +289,7 @@ func (a *App) Show() {
 }
 
 func (a *App) hide() {
+	a.windows = nil
 	a.cancelFileSearch()
 	if a.panel != nil {
 		a.panel.Hide()
@@ -367,11 +374,16 @@ func (a *App) filter() {
 	a.parsed = launcher.ParseQueryWithPrefixes(a.query, a.prefixes)
 	a.statusMsg = ""
 
+	if a.parsed.Mode != launcher.ModeWindow {
+		a.windows = nil
+	}
 	if a.parsed.Mode != launcher.ModeFile {
 		a.cancelFileSearch()
 	}
 
 	switch a.parsed.Mode {
+	case launcher.ModeWindow:
+		a.searchWindows()
 	case launcher.ModeBlank:
 		a.results = nil
 	case launcher.ModeCommand:
@@ -589,8 +601,12 @@ func (a *App) handleWindowShortcuts(c *mui.Context) {
 		a.choose(a.chosen - 1)
 		return
 	}
+	if a.parsed.Mode == launcher.ModeWindow && c.Shortcut(mui.Ctrl, mui.KeyW) {
+		a.runSelectedAction(launcher.ActionCloseWindow)
+		return
+	}
 	if c.Shortcut(mui.Ctrl|mui.Shift, mui.KeyEnter) {
-		a.runSelectedAction(launcher.ActionRunAsAdmin)
+		a.runModifiedEnter()
 		return
 	}
 	if c.Shortcut(mui.Ctrl|mui.Shift, mui.KeyE) {
@@ -616,6 +632,8 @@ func (a *App) buildSearchBar(c *mui.Context) {
 
 	mui.Row(c).Height(searchBarHeight).Padding(0, 18).Gap(12).AlignItems(mui.Center).Children(func() {
 		switch a.parsed.Mode {
+		case launcher.ModeWindow:
+			mui.Icon(c, windowSVG).FontSize(20).TextColor(t.Accent)
 		case launcher.ModeService:
 			mui.Icon(c, serviceSVG).FontSize(20).TextColor(t.Accent)
 		case launcher.ModeFile:
@@ -656,8 +674,11 @@ func (a *App) buildSearchBar(c *mui.Context) {
 			case k.Key == mui.KeyTab && k.Mods == 0 && a.parsed.Mode == launcher.ModeCommand && len(a.results) > 0:
 				a.runSelectedAction(launcher.ActionPrimary)
 				return true
+			case k.Key == mui.KeyW && k.Mods == mui.Ctrl && a.parsed.Mode == launcher.ModeWindow:
+				a.runSelectedAction(launcher.ActionCloseWindow)
+				return true
 			case k.Key == mui.KeyEnter && k.Mods == (mui.Ctrl|mui.Shift):
-				a.runSelectedAction(launcher.ActionRunAsAdmin)
+				a.runModifiedEnter()
 				return true
 			case k.Key == mui.KeyE && k.Mods == (mui.Ctrl|mui.Shift):
 				a.runSelectedAction(launcher.ActionOpenFolder)
@@ -714,6 +735,8 @@ func (a *App) handleQueryChanged() {
 func (a *App) modeBadgeText() string {
 	tr := a.tr()
 	switch a.parsed.Mode {
+	case launcher.ModeWindow:
+		return fmt.Sprintf(tr.BadgeWindowFmt, a.prefixes.Window)
 	case launcher.ModeService:
 		if a.services.Loading() {
 			return tr.BadgeServicesLoading
@@ -756,6 +779,11 @@ func (a *App) buildResultsList(c *mui.Context) {
 		if len(a.results) == 0 {
 			msg := tr.EmptyResults
 			switch a.parsed.Mode {
+			case launcher.ModeWindow:
+				msg = tr.EmptyWindows
+				if a.windows != nil && a.windows.loading {
+					msg = tr.LoadingWindows
+				}
 			case launcher.ModeService:
 				if a.services.Loading() {
 					msg = tr.LoadingServices
@@ -858,6 +886,11 @@ func (a *App) buildRow(c *mui.Context, i int) {
 
 func (a *App) localizedBadge(tr i18n.Strings, res launcher.Result) string {
 	switch res.Kind {
+	case launcher.KindWindow:
+		if res.Badge == "minimized" {
+			return tr.BadgeMinimized
+		}
+		return ""
 	case launcher.KindService:
 		return tr.ServiceState(res.ServiceState)
 	case launcher.KindProgram:
@@ -1060,6 +1093,8 @@ func (a *App) buildFooter(c *mui.Context) {
 
 	right := tr.FooterHintProgram
 	switch a.parsed.Mode {
+	case launcher.ModeWindow:
+		right = tr.FooterHintWindow
 	case launcher.ModeService:
 		right = tr.FooterHintService
 	case launcher.ModeFile:

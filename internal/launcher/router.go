@@ -10,17 +10,19 @@ import (
 type Prefixes struct {
 	File    string
 	Folder  string
+	Window  string
 	Service string
 	Program string
 	Help    string
 }
 
-// DefaultPrefixes returns the built-in prefixes (/f files, /d folder, /s services, . programs, /help help).
+// DefaultPrefixes returns the built-in prefixes (/f files, /d folder, /s services, /w windows, . programs, /help help).
 func DefaultPrefixes() Prefixes {
 	return Prefixes{
 		File:    "/f",
 		Folder:  "/d",
 		Service: "/s",
+		Window:  "/w",
 		Program: ".",
 		Help:    "/help",
 	}
@@ -31,12 +33,13 @@ type prefixRule struct {
 	mode   Mode
 }
 
-// ParseQuery resolves queries using the default command prefixes (/f, /d, /s, .).
+// ParseQuery resolves queries using the default command prefixes (/f, /d, /s, /w, .).
 func ParseQuery(raw string) ParsedQuery {
 	return ParseQueryWithPrefixes(raw, DefaultPrefixes())
 }
 
 // ParseQueryWithPrefixes resolves configurable command prefixes:
+//   - Window (default "/w") routes to open windows
 //   - Service (default "/s") routes to Windows services
 //   - File (default "/f") routes to Everything file search
 //   - Folder (default "/d") routes to directory opener & history
@@ -107,6 +110,9 @@ func buildPrefixRules(p Prefixes) []prefixRule {
 	if strings.TrimSpace(p.Folder) == "" {
 		p.Folder = def.Folder
 	}
+	if strings.TrimSpace(p.Window) == "" {
+		p.Window = def.Window
+	}
 	if strings.TrimSpace(p.Help) == "" {
 		p.Help = def.Help
 	}
@@ -123,6 +129,7 @@ func buildPrefixRules(p Prefixes) []prefixRule {
 	add(p.Folder, ModeFolder)
 	add(p.Program, ModeProgram)
 	add(p.Help, ModeHelp)
+	add(p.Window, ModeWindow)
 
 	// Match longer prefixes first so custom prefixes like "/ff" win over "/f".
 	slices.SortStableFunc(rules, func(a, b prefixRule) int {

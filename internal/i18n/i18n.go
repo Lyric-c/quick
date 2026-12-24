@@ -22,6 +22,22 @@ func Normalize(code string) Lang {
 type Strings struct {
 	SearchLabel string
 
+	BadgeWindowFmt    string
+	BadgeMinimized    string
+	EmptyWindows      string
+	LoadingWindows    string
+	WindowErrorFmt    string
+	CmdWindowName     string
+	CmdWindowDesc     string
+	HelpWindowSub     string
+	FooterHintWindow  string
+	ActSwitch         string
+	ActSwitchTip      string
+	ActNewInstance    string
+	ActNewInstanceTip string
+	ActCloseWindow    string
+	ActCloseWindowTip string
+
 	BadgeServicesFmt     string
 	BadgeServicesLoading string
 	BadgeProgramDotFmt   string
@@ -158,6 +174,22 @@ type Strings struct {
 }
 
 var zhStrings = Strings{
+	BadgeWindowFmt:    "窗口切换 (%s)",
+	BadgeMinimized:    "已最小化",
+	EmptyWindows:      "没有匹配的窗口",
+	LoadingWindows:    "正在读取窗口…",
+	WindowErrorFmt:    "读取窗口失败：%s",
+	CmdWindowName:     "窗口切换",
+	CmdWindowDesc:     "按窗口标题或进程名搜索，回车切换窗口",
+	HelpWindowSub:     "按标题或进程名搜索，Enter 切换，Ctrl+W 关闭窗口，Ctrl+Shift+Enter 新开实例",
+	FooterHintWindow:  "↵ 切换   Ctrl+W 关闭窗口   Ctrl+Shift+↵ 新开",
+	ActSwitch:         "切换",
+	ActSwitchTip:      "切换到窗口 (Enter)",
+	ActNewInstance:    "新开",
+	ActNewInstanceTip: "再次启动该程序 (Ctrl+Shift+Enter)",
+	ActCloseWindow:    "关闭",
+	ActCloseWindowTip: "请求关闭该窗口 (Ctrl+W)",
+
 	SearchLabel: "搜索",
 
 	BadgeServicesFmt:     "服务 (%s)",
@@ -296,6 +328,22 @@ var zhStrings = Strings{
 }
 
 var enStrings = Strings{
+	BadgeWindowFmt:    "Windows (%s)",
+	BadgeMinimized:    "Minimized",
+	EmptyWindows:      "No matching windows",
+	LoadingWindows:    "Loading windows…",
+	WindowErrorFmt:    "Could not list windows: %s",
+	CmdWindowName:     "Window Switcher",
+	CmdWindowDesc:     "Search by title or process name and press Enter to switch",
+	HelpWindowSub:     "Search by title or process name. Enter switches, Ctrl+W closes, Ctrl+Shift+Enter launches again.",
+	FooterHintWindow:  "↵ Switch   Ctrl+W Close window   Ctrl+Shift+↵ New",
+	ActSwitch:         "Switch",
+	ActSwitchTip:      "Switch to window (Enter)",
+	ActNewInstance:    "New",
+	ActNewInstanceTip: "Launch the program again (Ctrl+Shift+Enter)",
+	ActCloseWindow:    "Close",
+	ActCloseWindowTip: "Request window close (Ctrl+W)",
+
 	SearchLabel: "Search",
 
 	BadgeServicesFmt:     "Services (%s)",

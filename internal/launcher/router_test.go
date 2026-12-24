@@ -19,6 +19,9 @@ func TestParseQuery(t *testing.T) {
 		// Incomplete "/" space-activated commands route to ModeCommand for command suggestions.
 		{"/", ModeCommand, "/"},
 		{"/s", ModeCommand, "/s"},
+		{"/w", ModeCommand, "/w"},
+		{"/w ", ModeWindow, ""},
+		{"/w chrome", ModeWindow, "chrome"},
 		{"/s ", ModeService, ""},
 		{"/s   ", ModeService, ""},
 		{"/s spooler", ModeService, "spooler"},

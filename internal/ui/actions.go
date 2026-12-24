@@ -21,6 +21,8 @@ func (a *App) runSelectedAction(action launcher.ActionID) {
 
 func (a *App) executeAction(res launcher.Result, action launcher.ActionID) {
 	switch res.Kind {
+	case launcher.KindWindow:
+		a.executeWindowAction(res, action)
 	case launcher.KindProgram:
 		a.executeProgramAction(res, action)
 	case launcher.KindService:
@@ -319,6 +321,10 @@ func (a *App) notifyFailure(title string, err error) {
 
 func localizedAction(tr i18n.Strings, res launcher.Result, act launcher.ActionButton) (label, tip string) {
 	switch act.ID {
+	case launcher.ActionCloseWindow:
+		return tr.ActCloseWindow, tr.ActCloseWindowTip
+	case launcher.ActionNewInstance:
+		return tr.ActNewInstance, tr.ActNewInstanceTip
 	case launcher.ActionRunAsAdmin:
 		return tr.ActAdminLabel, tr.ActAdminTip
 	case launcher.ActionOpenFolder:
@@ -332,6 +338,9 @@ func localizedAction(tr i18n.Strings, res launcher.Result, act launcher.ActionBu
 	case launcher.ActionLaunchEverything:
 		return tr.ActLaunchEverythingLabel, tr.ActLaunchEverythingTip
 	case launcher.ActionPrimary:
+		if res.Kind == launcher.KindWindow {
+			return tr.ActSwitch, tr.ActSwitchTip
+		}
 		if res.Kind == launcher.KindService {
 			switch res.ServiceState {
 			case "running":

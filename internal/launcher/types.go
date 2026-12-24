@@ -4,6 +4,7 @@ package launcher
 type ResultKind string
 
 const (
+	KindWindow  ResultKind = "window"
 	KindProgram ResultKind = "program"
 	KindService ResultKind = "service"
 	KindFile    ResultKind = "file"
@@ -17,6 +18,8 @@ const (
 type ActionID string
 
 const (
+	ActionCloseWindow      ActionID = "close_window"
+	ActionNewInstance      ActionID = "new_instance"
 	ActionPrimary          ActionID = "primary"
 	ActionRunAsAdmin       ActionID = "run_as_admin"
 	ActionOpenFolder       ActionID = "open_folder"
@@ -42,6 +45,8 @@ type Result struct {
 	Subtitle     string
 	Badge        string
 	Path         string
+	WindowHandle uintptr
+	ProcessID    uint32
 	ServiceName  string
 	ServiceState string
 	StartType    string
@@ -62,6 +67,7 @@ const (
 	ModeFolder
 	ModeHelp
 	ModeCommand
+	ModeWindow
 )
 
 // ParsedQuery holds the resolved mode and normalized query text.

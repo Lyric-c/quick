@@ -83,15 +83,16 @@ quick/
 - 所有程序产生的文件（`quick.json`、`folder-history.json`、`program-mru.json`、`quick.log`）必须通过 `config.Path(...)` 写入可执行文件所在目录（`config.ExeDir()`）。
 - 日志统一经 `internal/applog` 输出（`Debugf` / `Infof` / `Warnf` / `Errorf`），默认级别为 `warn`，通过 `quick.json` 的 `log_level` 配置并在 `ReloadConfig()` 时热生效；`applog.Init` 启动时对超过 2 MiB 的 `quick.log` 自动轮转为 `quick.log.1`。
 - `folder-history.json` 与 `program-mru.json` 严格遵循：**启动读取 -> 运行期仅在内存中维护 -> 仅在正常退出回调（`OnBeforeQuit` / `OnWillQuit` / `App.Run` 退出）时写入磁盘**；异常崩溃时不触发保存。
-- `config.Load()` 与 `config.EnsureFile()` 会通过 `CheckPrefixConflicts` 检测重复前缀并在日志打印警告；`EnsureFile()` 使用 `CurrentVersion`（当前为 `4`）与键完整性检查（含 `prefixes` 与 `keyboard` 子键），若配置文件缺失或为旧版/缺字段，在保留用户已有自定义值的前提下自动升级并写回最新版 `quick.json`。
+- `config.Load()` 与 `config.EnsureFile()` 会通过 `CheckPrefixConflicts` 检测重复前缀并在日志打印警告；`EnsureFile()` 使用 `CurrentVersion`（当前为 `5`）与键完整性检查（含 `prefixes` 与 `keyboard` 子键），若配置文件缺失或为旧版/缺字段，在保留用户已有自定义值的前提下自动升级并写回最新版 `quick.json`。
 - `SetLanguage` 等所有写配置的路径统一走 `App.saveConfig()`（`internal/ui/keyboard.go`），新增配置字段时必须同步加入该函数，避免切换语言/托盘开关时丢失 `keyboard` 等自定义配置。
 - 未来若在 `Config` 新增配置字段，需同步递增 `config.CurrentVersion`、更新 `loadFile` 键检查与单测，确保老版本配置启动即自动迁移。
 
 ### 3.2 命令路由与前缀规范
 - 路由统一由 `launcher.ParseQueryWithPrefixes(raw, prefixes)` 处理（[router.go](file:///root/code/test/quick/internal/launcher/router.go)）。
 - 规则按前缀长度**降序**匹配，避免自定义重叠前缀（如 `/ff` 与 `/f`）出现短前缀抢占。
-- `launcher.RequiresSpace(prefix)`：以 `/` 开头或以 ASCII 字母/数字结尾的命令前缀（如 `/f`、`/d`、`/s`、`/help`）必须后接空白字符才激活；仅输入 `/` 或其不完整前缀（如 `/f`、`/he`）时进入 `ModeCommand` 显示可补全命令候选项（按 `Enter` 或 `Tab` 自动补全空格并激活）。
+- `launcher.RequiresSpace(prefix)`：以 `/` 开头或以 ASCII 字母/数字结尾的命令前缀（如 `/f`、`/d`、`/s`、`/w`、`/help`）必须后接空白字符才激活；仅输入 `/` 或其不完整前缀（如 `/f`、`/he`）时进入 `ModeCommand` 显示可补全命令候选项（按 `Enter` 或 `Tab` 自动补全空格并激活）。
 - 纯符号前缀（如用户自定义 `!`、`@`、`_`、`.`）允许无空格直连。
+- `/w` 通过 `internal/provider/window` 异步枚举顶层窗口。同一次查询会话复用窗口列表，退出模式或隐藏面板时丢弃列表。操作前核对 HWND 和 PID，关闭仅发送 `WM_CLOSE`。
 - `/d` 模式下按下 `/` 触发 `folder.FormatSlashQuery(prevQuery, folderPrefix, winPath)` 自动补全；当 `RequiresSpace(folderPrefix)` 为真时**必须**保留 `folderPrefix + " "` 的空格，否则补全后的字符串会立即失去命令激活状态。
 
 ### 3.3 `mygo/ui` 使用与性能规范

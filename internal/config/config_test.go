@@ -30,6 +30,7 @@ func TestConfigEnsureAndLoadCustomPrefixes(t *testing.T) {
 			File:    "/file",
 			Folder:  "/dir",
 			Service: "/svc",
+			Window:  "/win",
 			Program: "",
 			Help:    "/h",
 		},
@@ -68,7 +69,7 @@ func TestConfigEnsureAndLoadCustomPrefixes(t *testing.T) {
 		t.Fatal(err)
 	}
 	upgraded := ensureFile(cfgPath)
-	if upgraded.Prefixes.File != "@" || upgraded.Prefixes.Folder != "_" || upgraded.Prefixes.Service != "!" || upgraded.Prefixes.Help != "/help" {
+	if upgraded.Prefixes.File != "@" || upgraded.Prefixes.Folder != "_" || upgraded.Prefixes.Service != "!" || upgraded.Prefixes.Help != "/help" || upgraded.Prefixes.Window != "/w" {
 		t.Fatalf("partial upgrade lost custom prefixes or missed help default: %+v", upgraded.Prefixes)
 	}
 	if _, stillNeedsWrite := loadFile(cfgPath); stillNeedsWrite {

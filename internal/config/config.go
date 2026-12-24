@@ -13,13 +13,14 @@ import (
 
 const (
 	fileName       = "quick.json"
-	CurrentVersion = 4
+	CurrentVersion = 5
 )
 
 // Prefixes defines customizable command prefixes for each search mode.
 type Prefixes struct {
 	File    string `json:"file"`
 	Folder  string `json:"folder"`
+	Window  string `json:"window"`
 	Service string `json:"service"`
 	Program string `json:"program"`
 	Help    string `json:"help"`
@@ -49,12 +50,13 @@ type Config struct {
 	Keyboard Keyboard `json:"keyboard"`
 }
 
-// DefaultPrefixes returns the built-in command prefixes (/f, /d, /s, ., /help).
+// DefaultPrefixes returns the built-in command prefixes (/f, /d, /s, /w, ., /help).
 func DefaultPrefixes() Prefixes {
 	return Prefixes{
 		File:    "/f",
 		Folder:  "/d",
 		Service: "/s",
+		Window:  "/w",
 		Program: ".",
 		Help:    "/help",
 	}
@@ -130,6 +132,10 @@ func NormalizePrefixes(p Prefixes) Prefixes {
 	if p.Folder == "" {
 		p.Folder = def.Folder
 	}
+	p.Window = strings.TrimSpace(p.Window)
+	if p.Window == "" {
+		p.Window = def.Window
+	}
 	p.Service = strings.TrimSpace(p.Service)
 	if p.Service == "" {
 		p.Service = def.Service
@@ -172,6 +178,7 @@ func CheckPrefixConflicts(p Prefixes) []string {
 		val  string
 	}{
 		{"service", p.Service},
+		{"window", p.Window},
 		{"file", p.File},
 		{"folder", p.Folder},
 		{"program", p.Program},
@@ -301,7 +308,7 @@ func loadFileWithError(path string) (Config, bool, error) {
 		var pfxMap map[string]json.RawMessage
 		if err := json.Unmarshal(rawMap["prefixes"], &pfxMap); err != nil {
 			needsUpgrade = true
-		} else if !hasAllKeys(pfxMap, "file", "folder", "service", "program", "help") {
+		} else if !hasAllKeys(pfxMap, "file", "folder", "service", "window", "program", "help") {
 			needsUpgrade = true
 		}
 	}

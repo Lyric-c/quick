@@ -29,6 +29,7 @@ func (a *App) commandSuggestions(term string) []launcher.Result {
 		{"cmd:file", a.prefixes.File, tr.CmdFileName, tr.CmdFileDesc},
 		{"cmd:folder", a.prefixes.Folder, tr.CmdFolderName, tr.CmdFolderDesc},
 		{"cmd:service", a.prefixes.Service, tr.CmdServiceName, tr.CmdServiceDesc},
+		{"cmd:window", a.prefixes.Window, tr.CmdWindowName, tr.CmdWindowDesc},
 		{"cmd:help", a.prefixes.Help, tr.CmdHelpName, tr.CmdHelpDesc},
 	}
 
@@ -146,6 +147,8 @@ func (a *App) helpResults(term string) []launcher.Result {
 			Actions:  useBtn,
 		},
 		{
+			ID: "help:window", Kind: launcher.KindHelp, Title: fmt.Sprintf(tr.BadgeWindowFmt, a.prefixes.Window), Subtitle: tr.HelpWindowSub, Badge: "cmd", Path: cmdPrefixForInput(a.prefixes.Window), Actions: useBtn,
+		}, {
 			ID:       "help:config",
 			Kind:     launcher.KindHelp,
 			Title:    tr.HelpConfigTitle,

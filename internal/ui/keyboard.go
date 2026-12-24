@@ -24,6 +24,7 @@ func (a *App) saveConfig() {
 			File:    a.prefixes.File,
 			Folder:  a.prefixes.Folder,
 			Service: a.prefixes.Service,
+			Window:  a.prefixes.Window,
 			Program: a.prefixes.Program,
 			Help:    a.prefixes.Help,
 		},
