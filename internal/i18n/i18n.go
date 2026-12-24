@@ -63,6 +63,7 @@ type Strings struct {
 	EmptyFiles           string
 	LoadingFiles         string
 	HintFiles            string
+	LoadingFolders       string
 	EmptyFolders         string
 	EmptyHelp            string
 	EmptyCmdSuggest      string
@@ -217,6 +218,7 @@ var zhStrings = Strings{
 	EmptyFiles:           "Everything 中没有匹配的文件",
 	LoadingFiles:         "正在通过 Everything 搜索…",
 	HintFiles:            "继续输入关键词以通过 Everything 搜索文件",
+	LoadingFolders:       "正在读取目录…",
 	EmptyFolders:         "暂无目录历史，请输入路径（支持 /c/xxx 或 C:\\xxx）",
 	EmptyHelp:            "没有匹配的帮助项",
 	EmptyCmdSuggest:      "没有匹配的命令",
@@ -371,6 +373,7 @@ var enStrings = Strings{
 	EmptyFiles:           "No matching files in Everything",
 	LoadingFiles:         "Searching via Everything…",
 	HintFiles:            "Type keywords to search files via Everything",
+	LoadingFolders:       "Reading folders…",
 	EmptyFolders:         "No recent folders yet; enter a path (e.g. /c/xxx or C:\\xxx)",
 	EmptyHelp:            "No matching help entries",
 	EmptyCmdSuggest:      "No matching commands",

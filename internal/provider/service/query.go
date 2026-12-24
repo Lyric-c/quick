@@ -115,12 +115,17 @@ func (idx *Index) SetServices(items []Info) {
 	idx.mu.Unlock()
 }
 
-// Search filters and ranks cached services using PowerToys Run "!" syntax.
+// Search filters and ranks cached services.
 func (idx *Index) Search(term string, limit int) []launcher.Result {
+	return idx.SearchRemembering(term, limit, "")
+}
+
+// SearchRemembering keeps the last operated service in an unfiltered list.
+func (idx *Index) SearchRemembering(term string, limit int, remembered string) []launcher.Result {
 	idx.mu.RLock()
 	items := idx.services
 	idx.mu.RUnlock()
-	return FilterServices(items, term, limit)
+	return filterServices(items, term, limit, remembered)
 }
 
 // ParseFilter parses PowerToys Run service filters such as status:running and startup:auto.
@@ -172,6 +177,10 @@ func normalizeStartupFilter(v string) string {
 
 // FilterServices matches services against PowerToys Run "!" filters and keyword ranking.
 func FilterServices(items []Info, term string, limit int) []launcher.Result {
+	return filterServices(items, term, limit, "")
+}
+
+func filterServices(items []Info, term string, limit int, remembered string) []launcher.Result {
 	f := ParseFilter(term)
 	keywordQuery := search.Prepare(f.Keyword)
 
@@ -211,6 +220,15 @@ func FilterServices(items []Info, term string, limit int) []launcher.Result {
 	})
 
 	if limit > 0 && len(matches) > limit {
+		if term == "" && remembered != "" {
+			for _, m := range matches[limit:] {
+				if strings.EqualFold(m.info.Name, remembered) {
+					copy(matches[1:limit], matches[:limit-1])
+					matches[0] = m
+					break
+				}
+			}
+		}
 		matches = matches[:limit]
 	}
 

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -193,5 +194,34 @@ func TestHistoryLRUAndFzfMatch(t *testing.T) {
 	}
 	if len(h2.Entries()) != MaxHistory || h2.Entries()[0].Path != `C:\dir\106` {
 		t.Fatalf("reloaded entries mismatch: len=%d top=%q", len(h2.Entries()), h2.Entries()[0].Path)
+	}
+}
+
+func TestDirectoryCacheExpiration(t *testing.T) {
+	dir := t.TempDir()
+	h := NewHistory("")
+	if !h.cachedDirExists(dir) || len(h.cachedSubdirs(dir)) != 0 {
+		t.Fatal("expected empty test directory")
+	}
+	if err := os.Mkdir(filepath.Join(dir, "new"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate both entries timing out before a trailing-slash query.
+	key := strings.ToLower(dir)
+	entry := h.dirCache[key]
+	entry.existsUntil, entry.subdirsUntil = time.Time{}, time.Time{}
+	h.dirCache[key] = entry
+	if !h.cachedDirExists(dir) {
+		t.Fatal("missing test directory")
+	}
+	if got := h.cachedSubdirs(dir); len(got) != 1 || got[0] != "new" {
+		t.Fatalf("stale listing: %v", got)
+	}
+
+	empty := t.TempDir()
+	h.cachedSubdirs(empty)
+	if !h.cachedDirExists(empty) {
+		t.Fatal("empty listing incorrectly cached as missing directory")
 	}
 }

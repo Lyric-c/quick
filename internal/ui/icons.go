@@ -35,7 +35,8 @@ type iconCache struct {
 	items    map[string]*list.Element
 	order    *list.List
 	inFlight map[string]bool
-	sem      chan struct{}
+	active   int
+	pending  []iconJob
 }
 
 func newIconCache(maxEntries int) *iconCache {
@@ -44,7 +45,6 @@ func newIconCache(maxEntries int) *iconCache {
 		items:    make(map[string]*list.Element),
 		order:    list.New(),
 		inFlight: make(map[string]bool),
-		sem:      make(chan struct{}, maxConcurrentIcons),
 	}
 }
 
@@ -103,6 +103,45 @@ func (a *App) displayIconPx() int {
 	return a.iconPx
 }
 
+// Scheduling is confined to the UI thread. Only the running jobs own goroutines.
+type iconJob struct {
+	key string
+	run func()
+}
+
+func (c *iconCache) discardPending() {
+	for _, job := range c.pending {
+		delete(c.inFlight, job.key)
+	}
+	c.pending = nil
+}
+
+func (c *iconCache) enqueue(job iconJob) {
+	if c.inFlight[job.key] || len(c.pending) >= maxResults {
+		return
+	}
+	c.inFlight[job.key] = true
+	if c.active < maxConcurrentIcons {
+		c.active++
+		go job.run()
+	} else {
+		c.pending = append(c.pending, job)
+	}
+}
+
+func (c *iconCache) finish(key string, bmp *mui.Bitmap) {
+	delete(c.inFlight, key)
+	c.put(key, bmp)
+	if len(c.pending) == 0 {
+		c.active--
+		return
+	}
+	job := c.pending[0]
+	c.pending[0] = iconJob{}
+	c.pending = c.pending[1:]
+	go job.run()
+}
+
 func (a *App) loadIconAsync(cacheKey string, fetch func() ([]byte, error), fallback func() ([]byte, error)) *mui.Bitmap {
 	if a.panel == nil || a.icons == nil {
 		return nil
@@ -110,21 +149,8 @@ func (a *App) loadIconAsync(cacheKey string, fetch func() ([]byte, error), fallb
 	if bmp, ok := a.icons.get(cacheKey); ok {
 		return bmp
 	}
-	a.icons.mu.Lock()
-	if a.icons.inFlight[cacheKey] {
-		a.icons.mu.Unlock()
-		return nil
-	}
-	a.icons.inFlight[cacheKey] = true
-	a.icons.mu.Unlock()
-
-	panel := a.panel
-	sem := a.icons.sem
-	go func() {
-		if sem != nil {
-			sem <- struct{}{}
-			defer func() { <-sem }()
-		}
+	panel, cache := a.panel, a.icons
+	cache.enqueue(iconJob{key: cacheKey, run: func() {
 		var (
 			data []byte
 			err  error
@@ -149,13 +175,8 @@ func (a *App) loadIconAsync(cacheKey string, fetch func() ([]byte, error), fallb
 		if err != nil {
 			applog.Debugf("icon %q load failed: %v", cacheKey, err)
 		}
-		panel.Update(func() {
-			a.icons.mu.Lock()
-			delete(a.icons.inFlight, cacheKey)
-			a.icons.mu.Unlock()
-			a.icons.put(cacheKey, bmp)
-		})
-	}()
+		panel.Update(func() { cache.finish(cacheKey, bmp) })
+	}})
 	return nil
 }
 

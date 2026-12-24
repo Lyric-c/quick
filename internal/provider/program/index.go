@@ -285,12 +285,13 @@ func (idx *Index) Search(query string, limit int) []launcher.Result {
 	idx.mu.RUnlock()
 
 	type scored struct {
-		item  indexedEntry
+		item  *indexedEntry
 		score int
 	}
 
 	matches := make([]scored, 0, min(len(items), 64))
-	for _, ie := range items {
+	for i := range items {
+		ie := &items[i]
 		s, ok := scoreIndexedEntry(ie, prepared)
 		if !ok {
 			continue
@@ -337,7 +338,7 @@ func (idx *Index) Search(query string, limit int) []launcher.Result {
 	return results
 }
 
-func scoreIndexedEntry(ie indexedEntry, query search.PreparedQuery) (int, bool) {
+func scoreIndexedEntry(ie *indexedEntry, query search.PreparedQuery) (int, bool) {
 	if s, ok := query.ScorePinyin(ie.baseName); ok {
 		return s + ie.srcBonus + ie.extBonus, true
 	}

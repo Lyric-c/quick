@@ -32,10 +32,10 @@ type DirOps struct {
 }
 
 type cachedDirEntry struct {
-	exists    bool
-	subdirs   []string
-	hasSubdir bool
-	expires   time.Time
+	exists       bool
+	subdirs      []string
+	existsUntil  time.Time
+	subdirsUntil time.Time
 }
 
 // History manages an in-memory LRU list of opened folders backed by a JSON file
@@ -399,7 +399,7 @@ func (h *History) cachedDirExists(winPath string) bool {
 	now := time.Now()
 	h.mu.Lock()
 	if h.dirCache != nil {
-		if c, ok := h.dirCache[key]; ok && now.Before(c.expires) {
+		if c, ok := h.dirCache[key]; ok && now.Before(c.existsUntil) {
 			h.mu.Unlock()
 			return c.exists
 		}
@@ -416,7 +416,7 @@ func (h *History) cachedDirExists(winPath string) bool {
 	}
 	prev := h.dirCache[key]
 	prev.exists = exists
-	prev.expires = now.Add(dirCacheTTL)
+	prev.existsUntil = now.Add(dirCacheTTL)
 	h.dirCache[key] = prev
 	h.mu.Unlock()
 	return exists
@@ -427,7 +427,7 @@ func (h *History) cachedSubdirs(winPath string) []string {
 	now := time.Now()
 	h.mu.Lock()
 	if h.dirCache != nil {
-		if c, ok := h.dirCache[key]; ok && c.hasSubdir && now.Before(c.expires) {
+		if c, ok := h.dirCache[key]; ok && now.Before(c.subdirsUntil) {
 			out := slices.Clone(c.subdirs)
 			h.mu.Unlock()
 			return out
@@ -444,10 +444,8 @@ func (h *History) cachedSubdirs(winPath string) []string {
 		h.evictDirCache()
 	}
 	prev := h.dirCache[key]
-	prev.exists = len(subs) > 0 || prev.exists
 	prev.subdirs = slices.Clone(subs)
-	prev.hasSubdir = true
-	prev.expires = now.Add(dirCacheTTL)
+	prev.subdirsUntil = now.Add(dirCacheTTL)
 	h.dirCache[key] = prev
 	h.mu.Unlock()
 	return subs
@@ -458,7 +456,7 @@ func (h *History) cachedSubdirs(winPath string) []string {
 func (h *History) evictDirCache() {
 	now := time.Now()
 	for k, c := range h.dirCache {
-		if now.After(c.expires) {
+		if !now.Before(c.existsUntil) && !now.Before(c.subdirsUntil) {
 			delete(h.dirCache, k)
 		}
 	}
@@ -471,7 +469,11 @@ func (h *History) evictDirCache() {
 	}
 	items := make([]kv, 0, len(h.dirCache))
 	for k, c := range h.dirCache {
-		items = append(items, kv{key: k, exp: c.expires})
+		exp := c.existsUntil
+		if c.subdirsUntil.After(exp) {
+			exp = c.subdirsUntil
+		}
+		items = append(items, kv{key: k, exp: exp})
 	}
 	slices.SortFunc(items, func(a, b kv) int {
 		return a.exp.Compare(b.exp)

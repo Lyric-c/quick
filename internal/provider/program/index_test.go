@@ -1,6 +1,7 @@
 package program
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -87,5 +88,23 @@ func TestProgramPinyinSearch(t *testing.T) {
 	res2 := idx.Search("wx", 10)
 	if len(res2) != 1 || res2[0].Title != "微信" {
 		t.Fatalf("pinyin initials search wx = %+v, want 微信", res2)
+	}
+}
+
+func BenchmarkProgramSearch(b *testing.B) {
+	idx := NewIndex(nil)
+	entries := make([]Entry, 10000)
+	for i := range entries {
+		name := fmt.Sprintf("App%d", i)
+		entries[i] = Entry{Name: name, Path: "C:/Apps/" + name + ".exe", Order: i}
+	}
+	idx.SetEntries(entries)
+	for _, q := range []string{"a", "app9876", "zzz"} {
+		b.Run(q, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				idx.Search(q, 50)
+			}
+		})
 	}
 }

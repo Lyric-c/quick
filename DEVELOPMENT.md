@@ -96,9 +96,9 @@ quick/
 - `/d` 模式下按下 `/` 触发 `folder.FormatSlashQuery(prevQuery, folderPrefix, winPath)` 自动补全；当 `RequiresSpace(folderPrefix)` 为真时**必须**保留 `folderPrefix + " "` 的空格，否则补全后的字符串会立即失去命令激活状态。
 
 ### 3.3 `mygo/ui` 使用与性能规范
-1. **后台线程更新 UI 与异步取消**：一切异步任务（扫描程序、查询 SCM、Everything IPC 防抖查询、图标异步解码、服务控制完成后）必须通过 `a.panel.Update(func() { ... })` 回到 UI 主线程；Everything 搜索使用 `65ms` 防抖定时器 + `context.Context`（`cancelFileSearch()`），避免快速击键发出无效 IPC 查询。
-2. **非阻塞 LRU 图标缓存**：`buildRowIcon` 每帧调用，[icons.go](file:///root/code/test/quick/internal/ui/icons.go) 维护上限 256 项的 LRU `iconCache` 与 `inFlight` 去重表；命中缓存直接返回，未命中时先渲染 SVG 占位并在后台提取解码完成后触发 `panel.Update` 刷新。
-3. **缓存刷新节流**：服务列表 `refreshServices(false)` 在 `8s` TTL 内直接复用缓存（托盘菜单和启停完成后强制 `force=true`）；程序索引在 `Show()` 时按 `10m` TTL 节流后台刷新；目录补全在 `folder.History` 内保留 `2s` TTL 短缓存。
+1. **后台任务与取消机制**  后台查询、图标解码和服务操作通过 `a.panel.Update` 将结果交回 UI 线程。Everything 查询防抖 65 ms，目录查询最多同时执行两次。修改查询或隐藏窗口会调用 `cancelSearch()`。已发出的系统调用可能继续运行，回调在写入 UI 前会再次检查是否已取消。
+2. **图标缓存与调度**  [icons.go](internal/ui/icons.go) 保留 256 项 LRU 缓存。UI 线程按键去重，最多同时提取 4 个图标，等待队列上限为 `maxResults`。切换查询时清空等待队列，正在处理的图标仍可写入缓存。
+3. **缓存刷新**  服务列表缓存 8 秒，托盘菜单和服务操作完成后可强制刷新。显示窗口时按 10 分钟间隔刷新程序索引。目录存在性和子目录列表分别缓存 2 秒。
 4. **禁止动态设置 `ListState.Key` 导致选中项重置**：在构建 `ui.List` 时不要频繁变更 `ListState.Key`，否则每次敲字都会重置列表焦点并出现首次选不中的问题；使用 `a.list.Selected = &a.chosen` 与 `a.list.KeepAccent = true`。
 5. **按钮对比度**：选中高亮行的背景使用 `t.Accent.Alpha(0.88)`、文字为 `t.AccentText`。内置 `mui.Button` 在此背景上对比度不足，行内操作按钮须使用 `mui.ButtonBase` 显式设置高对比背景（如 `t.AccentText.Alpha(0.20)`）、边框和文字颜色 `t.AccentText`。
 6. **键盘拦截区分**：`TextInputBase.OnTextKey` 仅处理非字符功能键（`Escape`、`Up`、`Down`、`ModeCommand` 下的 `Tab`、`Ctrl+Shift+Enter`、`Ctrl+Shift+E`、`Ctrl+C` 等）；输入字符（如触发目录钻取的 `/`）通过 `input.Changed()` 对比 `prevQuery` 与当前 `query` 处理，并用 `a.pendingCaretEnd` + `input.SetTextSelection` 将光标移到末尾。

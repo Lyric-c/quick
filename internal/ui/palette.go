@@ -87,9 +87,10 @@ type App struct {
 	keymapElevatePending    bool
 	keymapTaskCheckPending  bool
 
-	fileCancel           context.CancelFunc
-	fileTimer            *time.Timer
-	fileLoading          bool
+	searchCancel         context.CancelFunc
+	searchTimer          *time.Timer
+	searchLoading        bool
+	folderSlots          chan struct{}
 	everythingExe        string
 	everythingExeChecked bool
 }
@@ -117,15 +118,16 @@ func NewApp(cfg config.Config) *App {
 		applog.Warnf("load program MRU: %v", err)
 	}
 	return &App{
-		lang:     i18n.Normalize(cfg.Language),
-		logLevel: applog.NormalizeLevel(cfg.LogLevel),
-		hotkeys:  config.NormalizeHotkeys(cfg.Hotkeys),
-		prefixes: toLauncherPrefixes(cfg.Prefixes),
-		keyboard: config.NormalizeKeyboard(cfg.Keyboard),
-		programs: progs,
-		services: service.NewIndex(),
-		folders:  hist,
-		icons:    newIconCache(maxIconCache),
+		lang:        i18n.Normalize(cfg.Language),
+		logLevel:    applog.NormalizeLevel(cfg.LogLevel),
+		hotkeys:     config.NormalizeHotkeys(cfg.Hotkeys),
+		prefixes:    toLauncherPrefixes(cfg.Prefixes),
+		keyboard:    config.NormalizeKeyboard(cfg.Keyboard),
+		programs:    progs,
+		services:    service.NewIndex(),
+		folders:     hist,
+		folderSlots: make(chan struct{}, 2),
+		icons:       newIconCache(maxIconCache),
 	}
 }
 
@@ -162,8 +164,8 @@ func (a *App) SetLanguage(lang i18n.Lang) {
 
 // SaveState persists in-memory folder history and program MRU weights on graceful exit.
 func (a *App) SaveState() {
-	a.windows = nil
-		if !a.quitShutdownDone {
+	a.cancelSearch()
+	if !a.quitShutdownDone {
 		a.stopLocalKeymapEngine()
 		a.quitShutdownDone = true
 	}
@@ -245,6 +247,7 @@ func (a *App) SetQuitting(v bool) {
 	a.quitting = v
 	if v {
 		a.windows = nil
+		a.cancelSearch()
 		if !a.quitShutdownDone {
 			a.stopLocalKeymapEngine()
 			a.quitShutdownDone = true
@@ -265,7 +268,7 @@ func (a *App) Show() {
 	a.prevQuery = ""
 	a.pendingCaretEnd = false
 	a.statusMsg = ""
-	a.cancelFileSearch()
+	a.cancelSearch()
 	a.parsed = launcher.ParseQueryWithPrefixes("", a.prefixes)
 	a.results = nil
 	a.chosen = 0
@@ -290,7 +293,7 @@ func (a *App) Show() {
 
 func (a *App) hide() {
 	a.windows = nil
-	a.cancelFileSearch()
+	a.cancelSearch()
 	if a.panel != nil {
 		a.panel.Hide()
 	}
@@ -357,16 +360,19 @@ func (a *App) refreshServices(force bool) {
 	})
 }
 
-func (a *App) cancelFileSearch() {
-	if a.fileTimer != nil {
-		a.fileTimer.Stop()
-		a.fileTimer = nil
+func (a *App) cancelSearch() {
+	if a.icons != nil {
+		a.icons.discardPending()
 	}
-	if a.fileCancel != nil {
-		a.fileCancel()
-		a.fileCancel = nil
+	if a.searchTimer != nil {
+		a.searchTimer.Stop()
+		a.searchTimer = nil
 	}
-	a.fileLoading = false
+	if a.searchCancel != nil {
+		a.searchCancel()
+		a.searchCancel = nil
+	}
+	a.searchLoading = false
 }
 
 func (a *App) filter() {
@@ -374,11 +380,9 @@ func (a *App) filter() {
 	a.parsed = launcher.ParseQueryWithPrefixes(a.query, a.prefixes)
 	a.statusMsg = ""
 
+	a.cancelSearch()
 	if a.parsed.Mode != launcher.ModeWindow {
 		a.windows = nil
-	}
-	if a.parsed.Mode != launcher.ModeFile {
-		a.cancelFileSearch()
 	}
 
 	switch a.parsed.Mode {
@@ -394,13 +398,10 @@ func (a *App) filter() {
 		if prevMode != launcher.ModeService {
 			a.refreshServices(false)
 		}
-		a.results = a.services.Search(a.parsed.Term, maxResults)
+		a.results = a.services.SearchRemembering(a.parsed.Term, maxResults, a.lastServiceName)
 	case launcher.ModeFolder:
-		a.results = a.folders.Search(a.parsed.Term, nil, maxResults)
+		a.searchFolders(a.parsed.Term)
 	case launcher.ModeFile:
-		if prevMode != launcher.ModeFile {
-			a.results = nil
-		}
 		a.searchEverything(a.parsed.Term)
 	case launcher.ModeHelp:
 		a.results = a.helpResults(a.parsed.Term)
@@ -443,54 +444,70 @@ func (a *App) refilterPreserveSelection() {
 	}
 }
 
-func (a *App) searchEverything(term string) {
-	a.cancelFileSearch()
-
-	if term == "" {
-		if !everything.IsRunning() {
-			a.results = []launcher.Result{a.everythingNotRunningNotice()}
-		} else {
-			a.results = nil
-		}
+func (a *App) searchFolders(term string) {
+	history, slots := a.folders, a.folderSlots
+	if a.panel == nil {
+		a.results = history.Search(term, nil, maxResults)
 		return
 	}
+	a.startSearch(0, a.panel.Update, func(ctx context.Context) ([]launcher.Result, error) {
+		// Filesystem calls cannot be interrupted. Limit outstanding reads on slow drives.
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return history.Search(term, nil, maxResults), nil
+	})
+}
 
+func (a *App) searchEverything(term string) {
 	if !everything.IsRunning() {
 		a.results = []launcher.Result{a.everythingNotRunningNotice()}
 		return
 	}
-
-	a.fileLoading = true
-	if a.panel == nil {
-		a.fileLoading = false
+	if term == "" || a.panel == nil {
 		a.results = nil
 		return
 	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	a.fileCancel = cancel
-	a.fileTimer = time.AfterFunc(everythingDebounce, func() {
-		if ctx.Err() != nil {
-			return
-		}
+	a.startSearch(everythingDebounce, a.panel.Update, func(context.Context) ([]launcher.Result, error) {
 		items, err := everything.Search(term, maxResults)
+		return everything.ToResults(items), err
+	})
+}
+
+// filter cancels the preceding search before dispatching the new query.
+func (a *App) startSearch(delay time.Duration, post func(func()), search func(context.Context) ([]launcher.Result, error)) {
+	a.results = nil
+	a.searchLoading = true
+	ctx, cancel := context.WithCancel(context.Background())
+	a.searchCancel = cancel
+	a.searchTimer = time.AfterFunc(delay, func() {
 		if ctx.Err() != nil {
 			return
 		}
-		a.panel.Update(func() {
-			if ctx.Err() != nil || a.parsed.Mode != launcher.ModeFile {
+		results, err := search(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		post(func() {
+			// A new query may have arrived while this update waited on the UI thread.
+			if ctx.Err() != nil {
 				return
 			}
-			a.fileLoading = false
-			if err != nil {
-				if errors.Is(err, everything.ErrNotRunning) {
-					a.results = []launcher.Result{a.everythingNotRunningNotice()}
-				} else {
-					a.statusMsg = fmt.Sprintf(a.tr().FileQueryErrorFmt, err.Error())
-					a.results = nil
-				}
+			cancel()
+			a.searchCancel, a.searchTimer = nil, nil
+			a.searchLoading = false
+			if errors.Is(err, everything.ErrNotRunning) {
+				a.results = []launcher.Result{a.everythingNotRunningNotice()}
+			} else if err != nil {
+				a.statusMsg = fmt.Sprintf(a.tr().FileQueryErrorFmt, err.Error())
 			} else {
-				a.results = everything.ToResults(items)
+				a.results = results
 			}
 			a.choose(0)
 			a.syncWindowHeight()
@@ -545,6 +562,9 @@ func (a *App) syncWindowHeight() {
 			body := min(len(a.results)*rowHeight+12, maxPanelHeight-searchBarHeight-footerHeight-2)
 			target = searchBarHeight + body + footerHeight + 2
 		}
+	}
+	if a.searchLoading && target < a.lastHeight {
+		return
 	}
 	if target != a.lastHeight {
 		a.lastHeight = target
@@ -751,7 +771,7 @@ func (a *App) modeBadgeText() string {
 		}
 		return tr.BadgeProgram
 	case launcher.ModeFile:
-		if a.fileLoading {
+		if a.searchLoading {
 			return tr.BadgeFileLoading
 		}
 		return fmt.Sprintf(tr.BadgeFileFmt, a.prefixes.File)
@@ -797,7 +817,7 @@ func (a *App) buildResultsList(c *mui.Context) {
 					msg = tr.EmptyPrograms
 				}
 			case launcher.ModeFile:
-				if a.fileLoading {
+				if a.searchLoading {
 					msg = tr.LoadingFiles
 				} else if a.parsed.Term == "" {
 					msg = tr.HintFiles
@@ -806,6 +826,9 @@ func (a *App) buildResultsList(c *mui.Context) {
 				}
 			case launcher.ModeFolder:
 				msg = tr.EmptyFolders
+				if a.searchLoading {
+					msg = tr.LoadingFolders
+				}
 			case launcher.ModeHelp:
 				msg = tr.EmptyHelp
 			case launcher.ModeCommand:
