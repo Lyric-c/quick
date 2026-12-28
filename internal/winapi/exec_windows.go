@@ -79,7 +79,7 @@ func OpenProgram(path string) error {
 	if !strings.HasPrefix(strings.ToLower(path), "shell:") {
 		dir = filepath.Dir(path)
 	}
-	return ShellExecute("open", path, "", dir)
+	return openViaExplorer(path, "", dir)
 }
 
 // RunAsAdmin launches an executable or shortcut with UAC elevation ("runas" verb).
@@ -164,17 +164,17 @@ func RunAsAdminWait(path, args string, timeout time.Duration) error {
 
 // OpenContainingFolder opens Windows Explorer and selects the target file.
 func OpenContainingFolder(path string) error {
-	return ShellExecute("open", "explorer.exe", fmt.Sprintf(`/select,"%s"`, path), "")
+	return openViaExplorer("explorer.exe", fmt.Sprintf(`/select,"%s"`, path), "")
 }
 
 // OpenNewExplorerWindow opens a directory in a new Windows Explorer window.
 func OpenNewExplorerWindow(path string) error {
-	return ShellExecute("open", "explorer.exe", fmt.Sprintf(`/n,"%s"`, path), "")
+	return openViaExplorer("explorer.exe", fmt.Sprintf(`/n,"%s"`, path), "")
 }
 
 // OpenServicesMSC opens the Windows Services management console.
 func OpenServicesMSC() error {
-	return ShellExecute("open", "services.msc", "", "")
+	return openViaExplorer("services.msc", "", "")
 }
 
 // IsElevated reports whether the current process is running with elevated UAC privileges.

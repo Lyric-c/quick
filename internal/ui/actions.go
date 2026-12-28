@@ -44,15 +44,6 @@ func (a *App) executeProgramAction(res launcher.Result, action launcher.ActionID
 	switch action {
 	case launcher.ActionPrimary:
 		a.hide()
-		if res.IsUWP {
-			if err := mygo.Shell.LaunchApp(mygo.InstalledApp{Name: res.Title, Path: res.Path}); err != nil {
-				applog.Warnf("launch app %s: %v", res.Path, err)
-				a.notifyFailure(res.Title, err)
-				return
-			}
-			a.programs.RecordLaunch(res.Path)
-			return
-		}
 		if err := winapi.OpenProgram(res.Path); err != nil {
 			applog.Warnf("open %s: %v", res.Path, err)
 			a.notifyFailure(res.Title, err)
