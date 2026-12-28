@@ -15,23 +15,16 @@ var (
 	sysAllocString   = oleAut32.NewProc("SysAllocString")
 	sysFreeString    = oleAut32.NewProc("SysFreeString")
 
-	clsidShellWindows  = shellGUID("{9BA05972-F6A8-11CF-A442-00A0C90A8F39}")
-	iidShellWindows    = shellGUID("{85CB6900-4D95-11CF-960C-00C0F4EE85}")
-	iidServiceProvider = shellGUID("{6D5140C1-7436-11CE-8034-00AA006009FA}")
-	sidTopLevelBrowser = shellGUID("{4C96BE40-915C-11CF-99D3-00AA004AE837}")
-	iidShellBrowser    = shellGUID("{000214E2-0000-0000-C000-000000000046}")
-	iidDispatch        = shellGUID("{00020400-0000-0000-C000-000000000046}")
-	iidFolderViewDual  = shellGUID("{E7A1AF80-4D96-11CF-960C-00C0F4EE85}")
-	iidShellDispatch2  = shellGUID("{A4C6892C-3BA9-11D2-9DEA-00C04FB16162}")
+	// Windows Shell COM identifiers. Keep them as native GUIDs to avoid parsing during startup.
+	clsidShellWindows  = windows.GUID{Data1: 0x9ba05972, Data2: 0xf6a8, Data3: 0x11cf, Data4: [8]byte{0xa4, 0x42, 0x00, 0xa0, 0xc9, 0x0a, 0x8f, 0x39}}
+	iidShellWindows    = windows.GUID{Data1: 0x85cb6900, Data2: 0x4d95, Data3: 0x11cf, Data4: [8]byte{0x96, 0x0c, 0x00, 0x80, 0xc7, 0xf4, 0xee, 0x85}}
+	iidServiceProvider = windows.GUID{Data1: 0x6d5140c1, Data2: 0x7436, Data3: 0x11ce, Data4: [8]byte{0x80, 0x34, 0x00, 0xaa, 0x00, 0x60, 0x09, 0xfa}}
+	sidTopLevelBrowser = windows.GUID{Data1: 0x4c96be40, Data2: 0x915c, Data3: 0x11cf, Data4: [8]byte{0x99, 0xd3, 0x00, 0xaa, 0x00, 0x4a, 0xe8, 0x37}}
+	iidShellBrowser    = windows.GUID{Data1: 0x000214e2, Data2: 0x0000, Data3: 0x0000, Data4: [8]byte{0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}}
+	iidDispatch        = windows.GUID{Data1: 0x00020400, Data2: 0x0000, Data3: 0x0000, Data4: [8]byte{0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}}
+	iidFolderViewDual  = windows.GUID{Data1: 0xe7a1af80, Data2: 0x4d96, Data3: 0x11cf, Data4: [8]byte{0x96, 0x0c, 0x00, 0x80, 0xc7, 0xf4, 0xee, 0x85}}
+	iidShellDispatch2  = windows.GUID{Data1: 0xa4c6892c, Data2: 0x3ba9, Data3: 0x11d2, Data4: [8]byte{0x9d, 0xea, 0x00, 0xc0, 0x4f, 0xb1, 0x61, 0x62}}
 )
-
-func shellGUID(s string) windows.GUID {
-	id, err := windows.GUIDFromString(s)
-	if err != nil {
-		panic(err)
-	}
-	return id
-}
 
 type shellInterface struct{ vtable *[32]uintptr }
 
